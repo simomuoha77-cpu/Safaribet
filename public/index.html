@@ -3364,8 +3364,13 @@ function renderMatches(matches, silent=false){
 // ── RENDER MATCH ──
 function fmtTime(iso){
   const d=new Date(iso);
-  return d.toLocaleDateString('en-KE',{weekday:'short',month:'short',day:'numeric'})
-    +' '+d.toLocaleTimeString('en-KE',{hour:'2-digit',minute:'2-digit'});
+  if (!Number.isFinite(d.getTime())) return 'TBD';
+  const timeZone='Africa/Nairobi';
+  return d.toLocaleDateString('en-KE',{
+    timeZone,weekday:'short',month:'short',day:'numeric'
+  })+' '+d.toLocaleTimeString('en-KE',{
+    timeZone,hour:'2-digit',minute:'2-digit',hour12:false
+  });
 }
 
 // ── LIVE MATCH TIMERS ──
