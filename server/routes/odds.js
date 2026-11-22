@@ -681,7 +681,18 @@ router.get('/featured', async (req, res) => {
     // A football game still flagged "live" 4.5h+ after kickoff is a stuck feed entry, not a live game: leave it out of
     // the homepage (display only - the database and settlement are untouched).
     const nowMs = Date.now();
-    const matches = (await fixturesWithFallback()).filter(m => !(m && m.status === 'live' && m.commenceTime && nowMs - new Date(m.commenceTime).getTime() > 4.5 * 3600000));
+    const matches = (await fixturesWithFallback()).filter(m => {
+      if (m && m.status === 'live' && m.commenceTime && nowMs - new Date(m.commenceTime).getTime() > 4.5 * 3600000) return false;
+
+      // Hide simulated/virtual competitions from public Highlights only.
+      const labels = [
+        m && m.competition,
+        m && m.league,
+        m && m.homeTeam,
+        m && m.awayTeam
+      ].join(' ');
+      return !/\bSRL\b|simulated\s+reality|\bvirtual\b/i.test(labels);
+    });
     // getFixtures() already merges today's fresh SofaBets live feed into the
     // fixture list. Do not make a second live upstream request here: that
     // duplicate request only delays the homepage response and can make a
