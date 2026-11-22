@@ -54,8 +54,16 @@ function refreshFootballFeed() {
 function footballForClient(list) {
   let pipe = null;
   try { pipe = require('./odds').applyOddsPipeline; } catch (_) {}
-  // Same odds rules (margin, suspended picks) as the Highlights feed, so Football never shows a different price.
-  return slimList(pipe ? list.map(pipe) : list);
+
+  // Hide simulated/virtual competitions from the public Football listing only.
+  // Keep the original provider feed intact for betting and settlement.
+  const realFixtures = (Array.isArray(list) ? list : []).filter(match => {
+    const league = String(match && (match.competition || match.league) || '');
+    return !/\bSRL\b|simulated\s+reality|\bvirtual\b/i.test(league);
+  });
+
+  // Apply the existing odds rules to the remaining fixtures.
+  return slimList(pipe ? realFixtures.map(pipe) : realFixtures);
 }
 router.get('/football', async (req, res) => {
   try {
