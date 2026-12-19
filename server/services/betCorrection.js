@@ -13,13 +13,21 @@
  * The difference is credited (or taken back). A void bet that becomes "won" therefore pays only the extra
  * winnings, never the stake a second time.
  */
-function outcome(bet) {
+function outcome(bet, now = Date.now()) {
   const real = bet.selections.filter(s => !s.excludedFromPayout);
-  const nonVoid = real.filter(s => s.result !== 'void');
-  if (nonVoid.some(s => s.result === 'pending')) return { status: 'pending', payout: 0, netPayout: 0 };
-  if (nonVoid.some(s => s.result === 'lost')) return { status: 'lost', payout: 0, netPayout: 0 };
-  if (real.some(s => s.result === 'void') || nonVoid.length === 0) return { status: 'void', payout: bet.stake, netPayout: bet.stake };
-  const odds = nonVoid.reduce((acc, s) => acc * (s.result === 'won' ? s.odds : 1), 1);
+  if (real.some(s => s.result === 'lost')) return { status: 'lost', payout: 0, netPayout: 0 };
+  const voids = real.filter(s => s.result === 'void');
+  if (voids.length) {
+    // A VOID without a first-observed timestamp is treated as newly observed,
+    // never as an already-expired refund. Any one matured VOID refunds the ticket.
+    const matured = voids.some(s => s.voidFirstSeenAt &&
+      now - new Date(s.voidFirstSeenAt).getTime() >= 24 * 60 * 60 * 1000);
+    if (matured) return { status: 'void', payout: bet.stake, netPayout: bet.stake };
+    return { status: 'pending', payout: 0, netPayout: 0 };
+  }
+  if (real.some(s => s.result === 'pending')) return { status: 'pending', payout: 0, netPayout: 0 };
+
+  const odds = real.reduce((acc, s) => acc * (s.result === 'won' ? s.odds : 1), 1);
   const payout = parseFloat((bet.stake * odds).toFixed(2));
   const tax = parseFloat((Math.max(0, payout - bet.stake) * 0.20).toFixed(2));
   return { status: 'won', payout, netPayout: parseFloat((payout - tax).toFixed(2)) };

@@ -262,19 +262,37 @@ async function finalizeBet(bet) {
   // get graded won/lost/void on their own for display, but must never affect
   // whether the rest of the bet wins, or what it pays out.
   const realSelections = bet.selections.filter(s => !s.excludedFromPayout);
-  const nonVoid = realSelections.filter(s => s.result !== 'void');
-  const anyLost = nonVoid.some(s => s.result === 'lost');
-  const anyVoid = realSelections.some(s => s.result === 'void');
+  const anyLost = realSelections.some(s => s.result === 'lost');
+  const voidSelections = realSelections.filter(s => s.result === 'void');
+  const now = Date.now();
+
+  // A LOST leg always kills the accumulator, even when another leg is VOID.
+  if (!anyLost && voidSelections.length) {
+    let stamped = false;
+    for (const selection of voidSelections) {
+      if (!selection.voidFirstSeenAt) {
+        selection.voidFirstSeenAt = new Date(now);
+        stamped = true;
+      }
+    }
+    if (stamped) await bet.save();
+    const anyVoidMatured = voidSelections.some(s =>
+      now - new Date(s.voidFirstSeenAt).getTime() >= VOID_CORRECTION_GRACE_MS
+    );
+    if (!anyVoidMatured) {
+      return { status: 'pending', netPayout: 0, waitingForVoidCorrection: true };
+    }
+  }
 
   let status, payout, netPayout;
 
   if (anyLost) {
-    // A lost leg takes precedence: a void elsewhere cannot refund a losing ticket.
     status = 'lost'; payout = 0; netPayout = 0;
-  } else if (anyVoid || nonVoid.length === 0) {
-    // Any void leg voids the whole ticket and refunds the original stake.
+  } else if (voidSelections.length) {
+    // At least one VOID remained uncorrected for 24 hours: refund the original stake.
     status = 'void'; payout = bet.stake; netPayout = bet.stake;
   } else {
+    const nonVoid = realSelections;
     const wonOdds  = nonVoid.reduce((acc, s) => acc * (s.result === 'won' ? s.odds : 1), 1);
     payout         = parseFloat((bet.stake * wonOdds).toFixed(2));
     const winnings = payout - bet.stake;
@@ -313,6 +331,8 @@ async function finalizeBet(bet) {
 
   return { status, netPayout };
 }
+
+const VOID_CORRECTION_GRACE_MS = 24 * 60 * 60 * 1000;
 
 // Try to settle a single selection using a known match result
 function applyResult(s, matchResult, homeScore, awayScore) {
@@ -655,9 +675,43 @@ async function _runSettlementInner(includeApiFetch) {
   for (const bet of bets) {
     try {
       let changed = false;
+      for (const s of bet.selections) {
+        if (!s.excludedFromPayout && s.result === 'void' && !s.voidFirstSeenAt) {
+          s.voidFirstSeenAt = new Date(now);
+          changed = true;
+        }
+      }
 
       for (const s of bet.selections) {
-        if (s.result !== 'pending') continue;
+        const correctingVoid = s.result === 'void' && isProviderSel(s) && !s.excludedFromPayout;
+        if (s.result !== 'pending' && !correctingVoid) continue;
+
+        // Re-check a provider VOID during its 24-hour correction window. If the
+        // provider corrects the result, restore the leg and recalculate the bet.
+        if (correctingVoid) {
+          // Once the 24-hour window has elapsed, the VOID is final for
+          // automatic provider corrections; do not accept a late feed change.
+          if (s.voidFirstSeenAt &&
+              now - new Date(s.voidFirstSeenAt).getTime() >= VOID_CORRECTION_GRACE_MS) {
+            continue;
+          }
+          const correction = await gradeProviderSel(s, matchRows);
+          if (correction && correction.status && correction.status !== 'void') {
+            s.result = correction.status;
+            s.settledAt = new Date();
+            s.voidFirstSeenAt = undefined;
+            s.periodLabel = correction.periodLabel || undefined;
+            s.pendingReason = undefined;
+            s.settledSource = correction.source || 'provider-correction';
+            if (correction.score) s.score = { home: correction.score.home, away: correction.score.away };
+            changed = true;
+            console.log(`   VOID corrected: ${s.homeTeam} vs ${s.awayTeam} -> ${correction.status}`);
+          } else if (!s.voidFirstSeenAt) {
+            s.voidFirstSeenAt = new Date(now);
+            changed = true;
+          }
+          continue;
+        }
 
         // SofaBets-native (More Markets) selection: market-aware settlement.
         // A 1st-half market settles once the first half is officially over, a
@@ -668,6 +722,8 @@ async function _runSettlementInner(includeApiFetch) {
           if (g && g.status) {
             s.result = g.status;
             s.settledAt = new Date();
+            if (g.status === 'void' && !s.voidFirstSeenAt) s.voidFirstSeenAt = new Date(now);
+            if (g.status !== 'void') s.voidFirstSeenAt = undefined;
             s.periodLabel = g.periodLabel || undefined;
             s.pendingReason = undefined;
             s.settledSource = g.source;
@@ -683,9 +739,9 @@ async function _runSettlementInner(includeApiFetch) {
           try { if (g && g.finalKnown) console.log(`   [Pending-but-final] ${bet.betCode} ${s.homeTeam} vs ${s.awayTeam} | ${s.marketLabel} -> ${s.pickLabel}: ${g.reason}`); } catch (_) {}
           if (why && s.pendingReason !== why) { s.pendingReason = why; s.pendingCheckedAt = new Date(); changed = true; }
           // The match is over and verified, but this market cannot be graded from the data we have
-          // (needs corners/cards/players, or a period score we never captured). Nothing is left for
-          // manual approval: after a short grace period the leg is VOIDED automatically and the
-          // stake is refunded - never guessed, never left pending.
+          // (needs corners/cards/players, or a period score we never captured). After the market's
+          // short data grace period the leg is marked VOID; the ticket then gets its separate
+          // 24-hour provider-correction window before any refund.
           const finalEntry = resultMap.get(s.matchId) || resultMap.get(finalResults.fixtureKey(s.matchId));
           if (finalEntry) {
             const mrow = matchRows.get(s.matchId);
@@ -698,7 +754,7 @@ async function _runSettlementInner(includeApiFetch) {
               finalAt = new Date(s.finalSeenAt).getTime();
             }
             if (now - finalAt >= graceFor(g)) {
-              s.result = 'void'; s.settledAt = new Date(); s.settledSource = 'auto-void';
+              s.result = 'void'; s.settledAt = new Date(); s.voidFirstSeenAt = s.voidFirstSeenAt || new Date(now); s.settledSource = 'auto-void';
               s.voidReason = 'This market could not be settled automatically - stake refunded';
               s.pendingReason = undefined; changed = true;
               console.log(`   Auto-VOID (unreadable market, match final): ${s.homeTeam} vs ${s.awayTeam} | ${s.marketLabel} -> ${s.pickLabel}: ${g && g.reason}`);
@@ -715,6 +771,7 @@ async function _runSettlementInner(includeApiFetch) {
         if (entry) {
           const applied = applyResult(s, entry.result, entry.homeScore, entry.awayScore);
           if (applied) {
+            if (s.result === 'void' && !s.voidFirstSeenAt) s.voidFirstSeenAt = new Date(now);
             changed = true;
             console.log(`  ✅ Graded (final verified): ${s.homeTeam} vs ${s.awayTeam} | market:${s.providerMarketKey || s.market} selection:${s.providerSelectionKey || s.pick} → ${s.result} (final: ${entry.homeScore}-${entry.awayScore})`);
           }
@@ -742,10 +799,16 @@ async function _runSettlementInner(includeApiFetch) {
         console.log(`  ⚠️ VOID (${hoursAgo.toFixed(1)}h, no verified final result): ${s.homeTeam} vs ${s.awayTeam}`);
         s.result    = 'void';
         s.settledAt = new Date();
+        s.voidFirstSeenAt = s.voidFirstSeenAt || new Date(now);
         changed     = true;
       }
 
-      if (!changed) continue;
+      const payoutSelections = bet.selections.filter(s => !s.excludedFromPayout);
+      const hasMaturedVoid = payoutSelections.some(s =>
+        s.result === 'void' && s.voidFirstSeenAt &&
+        now - new Date(s.voidFirstSeenAt).getTime() >= VOID_CORRECTION_GRACE_MS
+      );
+      if (!changed && !hasMaturedVoid) continue;
 
       // ── INSTANT LOSS SETTLEMENT ──
       // The moment ANY graded selection is a loss, the whole accumulator is
@@ -772,14 +835,19 @@ async function _runSettlementInner(includeApiFetch) {
       // Check if all selections are resolved — only the real, payout-affecting
       // ones. An admin-added game left pending shouldn't hold up settling the
       // user's actual bet; it keeps grading independently in later runs.
-      const allDone = bet.selections.filter(s => !s.excludedFromPayout).every(s => s.result !== 'pending');
-      if (!allDone) {
+      const allDone = payoutSelections.every(s => s.result !== 'pending');
+      if (!allDone && !hasMaturedVoid) {
         await bet.save(); // save partial progress
         continue;
       }
 
-      // All done, nothing lost — finalize as won (or void-refund)
+      // A VOID aged 24 hours refunds the original stake even if other legs
+      // remain pending. Any already-known LOST leg took priority above.
       const { status, netPayout } = await finalizeBet(bet);
+      if (status === 'pending') {
+        await bet.save();
+        continue;
+      }
       totalSettled++;
       if (status === 'won' && netPayout > 0) totalPaid++;
       console.log(`  🎯 Bet ${bet.betCode}: ${status.toUpperCase()} ${status === 'won' ? `(KES ${netPayout})` : ''}`);
@@ -789,7 +857,7 @@ async function _runSettlementInner(includeApiFetch) {
     }
   }
 
-  const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
+      const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
   console.log(`✅ [Settlement] Done in ${elapsed}s — ${totalSettled} settled, ${totalPaid} paid out\n`);
   return { settled: totalSettled, paid: totalPaid };
 }

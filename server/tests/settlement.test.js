@@ -62,14 +62,20 @@ const check = (name, cond) => { cond ? pass++ : fail++; console.log((cond ? 'PAS
   mkBet(4, [{ result: 'lost', odds: 2.0 }]);
   const l = await _test.finalizeBet({ _id: 4, userId: 'u1', betCode: 'BET4', stake: 100, status: 'pending', selections: [{ result: 'lost', odds: 2.0 }], save: async () => {} });
   check('losing bet pays nothing', l.status === 'lost' && wallet.credits.length === 0);
-  // 5) all selections void -> stake refunded once; push inside an accumulator -> odds 1 for that leg
+  // 5) VOID stays pending for 24 hours, then refunds the original stake once.
+  const oldVoid = new Date(Date.now() - 24 * 60 * 60 * 1000 - 1000);
   mkBet(5, [{ result: 'void', odds: 2.0 }]);
-  const v = await _test.finalizeBet({ _id: 5, userId: 'u1', betCode: 'BET5', stake: 100, status: 'pending', selections: [{ result: 'void', odds: 2.0 }], save: async () => {} });
-  check('all-void bet refunds the stake once', v.status === 'void' && wallet.credits.length === 1 && wallet.credits[0] === 100);
+  const voidSelection = { result: 'void', odds: 2.0, voidFirstSeenAt: new Date() };
+  const voidBet = { _id: 5, userId: 'u1', betCode: 'BET5', stake: 100, status: 'pending', selections: [voidSelection], save: async () => {} };
+  const freshVoid = await _test.finalizeBet(voidBet);
+  check('fresh all-void bet remains pending during correction window', freshVoid.status === 'pending' && wallet.credits.length === 0);
+  voidSelection.voidFirstSeenAt = oldVoid;
+  const v = await _test.finalizeBet(voidBet);
+  check('matured all-void bet refunds the stake once', v.status === 'void' && wallet.credits.length === 1 && wallet.credits[0] === 100);
   wallet.credits.length = 0; history.length = 0;
   mkBet(6, [{ result: 'won', odds: 2.0 }, { result: 'void', odds: 5.0 }]);
-  const acc = await _test.finalizeBet({ _id: 6, userId: 'u1', betCode: 'BET6', stake: 100, status: 'pending', selections: [{ result: 'won', odds: 2.0 }, { result: 'void', odds: 5.0 }], save: async () => {} });
-  check('accumulator with one void leg is VOID and refunds the full stake', acc.status === 'void' && wallet.credits[0] === 100);
+  const acc = await _test.finalizeBet({ _id: 6, userId: 'u1', betCode: 'BET6', stake: 100, status: 'pending', selections: [{ result: 'won', odds: 2.0 }, { result: 'void', odds: 5.0, voidFirstSeenAt: oldVoid }], save: async () => {} });
+  check('matured accumulator VOID refunds the full original stake', acc.status === 'void' && wallet.credits[0] === 100);
   wallet.credits.length = 0; history.length = 0;
   mkBet(8, [{ result: 'void', odds: 2.0 }, { result: 'lost', odds: 3.0 }]);
   const vl = await _test.finalizeBet({ _id: 8, userId: 'u1', betCode: 'BET8', stake: 100, status: 'pending', selections: [{ result: 'void', odds: 2.0 }, { result: 'lost', odds: 3.0 }], save: async () => {} });
