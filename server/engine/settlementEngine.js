@@ -264,14 +264,16 @@ async function finalizeBet(bet) {
   const realSelections = bet.selections.filter(s => !s.excludedFromPayout);
   const nonVoid = realSelections.filter(s => s.result !== 'void');
   const anyLost = nonVoid.some(s => s.result === 'lost');
+  const anyVoid = realSelections.some(s => s.result === 'void');
 
   let status, payout, netPayout;
 
-  if (nonVoid.length === 0) {
-    // All voided — full refund. Recorded as VOID (refunded), not as a win: it must not count as a won bet.
-    status = 'void'; payout = bet.stake; netPayout = bet.stake;
-  } else if (anyLost) {
+  if (anyLost) {
+    // A lost leg takes precedence: a void elsewhere cannot refund a losing ticket.
     status = 'lost'; payout = 0; netPayout = 0;
+  } else if (anyVoid || nonVoid.length === 0) {
+    // Any void leg voids the whole ticket and refunds the original stake.
+    status = 'void'; payout = bet.stake; netPayout = bet.stake;
   } else {
     const wonOdds  = nonVoid.reduce((acc, s) => acc * (s.result === 'won' ? s.odds : 1), 1);
     payout         = parseFloat((bet.stake * wonOdds).toFixed(2));

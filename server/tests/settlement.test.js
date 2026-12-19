@@ -69,7 +69,11 @@ const check = (name, cond) => { cond ? pass++ : fail++; console.log((cond ? 'PAS
   wallet.credits.length = 0; history.length = 0;
   mkBet(6, [{ result: 'won', odds: 2.0 }, { result: 'void', odds: 5.0 }]);
   const acc = await _test.finalizeBet({ _id: 6, userId: 'u1', betCode: 'BET6', stake: 100, status: 'pending', selections: [{ result: 'won', odds: 2.0 }, { result: 'void', odds: 5.0 }], save: async () => {} });
-  check('accumulator with a pushed leg pays at the remaining odds (2.0 -> 180 net)', acc.status === 'won' && wallet.credits[0] === 180);
+  check('accumulator with one void leg is VOID and refunds the full stake', acc.status === 'void' && wallet.credits[0] === 100);
+  wallet.credits.length = 0; history.length = 0;
+  mkBet(8, [{ result: 'void', odds: 2.0 }, { result: 'lost', odds: 3.0 }]);
+  const vl = await _test.finalizeBet({ _id: 8, userId: 'u1', betCode: 'BET8', stake: 100, status: 'pending', selections: [{ result: 'void', odds: 2.0 }, { result: 'lost', odds: 3.0 }], save: async () => {} });
+  check('lost leg takes precedence over a void leg', vl.status === 'lost' && wallet.credits.length === 0);
   // 6) different markets on one match are independent selections: one lost kills only through its own result
   mkBet(7, [{ result: 'won', odds: 1.5 }, { result: 'lost', odds: 2.0 }]);
   const mix = await _test.finalizeBet({ _id: 7, userId: 'u1', betCode: 'BET7', stake: 100, status: 'pending', selections: [{ result: 'won', odds: 1.5 }, { result: 'lost', odds: 2.0 }], save: async () => {} });

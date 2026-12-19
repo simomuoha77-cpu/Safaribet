@@ -10,7 +10,8 @@ check('all void -> void, stake back', JSON.stringify(bc.outcome(bet(100, [['void
 check('one won single @3 -> won, 20% tax on winnings only', (o => o.status === 'won' && o.payout === 300 && o.netPayout === 260)(bc.outcome(bet(100, [['won', 3]]))));
 check('any lost -> lost', bc.outcome(bet(100, [['won', 2], ['lost', 2]])).status === 'lost');
 check('a pending leg keeps it pending', bc.outcome(bet(100, [['won', 2], ['pending', 2]])).status === 'pending');
-check('void leg is ignored in the odds', bc.outcome(bet(100, [['won', 2], ['void', 5]])).payout === 200);
+check('one void leg refunds the full stake', JSON.stringify(bc.outcome(bet(100, [['won', 2], ['void', 5]]))) === JSON.stringify({ status: 'void', payout: 100, netPayout: 100 }));
+check('lost leg takes precedence over void', bc.outcome(bet(100, [['lost', 2], ['void', 5]])).status === 'lost');
 check('admin-added legs never count', bc.outcome(bet(100, [['won', 2], ['lost', 9, true]])).status === 'won');
 
 // plan: money to move

@@ -572,6 +572,7 @@ label.lbl{display:block;font-size:10px;color:var(--mt);text-transform:uppercase;
         <option value="all">All Bets</option>
         <option value="won">Won</option>
         <option value="lost">Lost</option>
+        <option value="void">Void / Refunded</option>
       </select>
       <input class="inp" id="betSearch" placeholder="Search bet code..."/>
       <button class="btn btn-g btn-sm" onclick="loadBets()">Filter</button>
@@ -2051,13 +2052,13 @@ function betRowsHtml(list){
   list.forEach(b => { betSelectionsMap[b._id] = new Set((b.selections||[]).map(s => s.matchId)); betMetaMap[b._id] = { totalOdds: b.totalOdds, stake: b.stake }; });
   return list.map(b=>`
     <div class="b-row ${b.status}">
-      <div class="b-top"><span class="b-code">${b.betCode}</span><span class="badge bg-${b.status==='won'?'g':b.status==='lost'?'r':'y'}">${b.status}</span></div>
+      <div class="b-top"><span class="b-code">${b.betCode}</span><span class="badge bg-${b.status==='won'?'g':b.status==='lost'?'r':b.status==='void'?'g':'y'}">${b.status==='void'?'VOID / REFUNDED':b.status}</span></div>
       <div style="font-size:11px;color:var(--mt);margin-bottom:4px">👤 ${b.userId?.username || 'unknown'} (${fmtPhone(b.userId?.phone||'')})</div>
       <div class="b-sels">${b.selections?.map(s=>renderAdminSelectionLine(b._id,s)).join('')}</div>
       <div class="b-foot">
         <span>Stake: <b>KES ${b.stake?.toLocaleString()}</b></span>
         <span>Odds: <b>${b.totalOdds}x</b></span>
-        <span style="color:var(--g)">Win: <b>KES ${b.potentialWin?.toLocaleString()}</b></span>
+        <span style="color:${b.status==='void'?'var(--g)':'var(--mt)'}">${b.status==='void'?'Refunded':'Potential win'}: <b>KES ${(b.status==='void'?b.stake:b.potentialWin)?.toLocaleString()}</b></span>
         <span style="color:var(--mt)">${new Date(b.createdAt).toLocaleString('en-KE')}</span>
       </div>
       ${b.status==='pending' ? `

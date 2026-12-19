@@ -17,8 +17,8 @@ function outcome(bet) {
   const real = bet.selections.filter(s => !s.excludedFromPayout);
   const nonVoid = real.filter(s => s.result !== 'void');
   if (nonVoid.some(s => s.result === 'pending')) return { status: 'pending', payout: 0, netPayout: 0 };
-  if (nonVoid.length === 0) return { status: 'void', payout: bet.stake, netPayout: bet.stake };
   if (nonVoid.some(s => s.result === 'lost')) return { status: 'lost', payout: 0, netPayout: 0 };
+  if (real.some(s => s.result === 'void') || nonVoid.length === 0) return { status: 'void', payout: bet.stake, netPayout: bet.stake };
   const odds = nonVoid.reduce((acc, s) => acc * (s.result === 'won' ? s.odds : 1), 1);
   const payout = parseFloat((bet.stake * odds).toFixed(2));
   const tax = parseFloat((Math.max(0, payout - bet.stake) * 0.20).toFixed(2));
