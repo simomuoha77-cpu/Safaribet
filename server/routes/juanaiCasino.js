@@ -30,6 +30,40 @@ function fail(res, e, fallback = 'Casino service is unavailable right now. Pleas
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// Aviator and JetX are JuanAI's in-house games (fast signed launch, SafariBet-native bet/cash-out API).
+// EVERY OTHER game JuanAI adds to its casino catalogue is launched through JuanAI's generic launch endpoint.
+const BUILT_IN = ['aviator', 'jetx'];
+const GAME_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
+const HIDDEN_STATUS = /^(inactive|disabled|offline|hidden|maintenance|removed)$/i;
+const isBuiltIn = id => BUILT_IN.includes(String(id || '').toLowerCase());
+
+// Opens any game from JuanAI's catalogue. The id must exist in that catalogue (case-insensitive), so a player can never make
+// the server call JuanAI with an invented id or path.
+async function launchCatalogueGame(req, res, gameId) {
+  if (!GAME_ID_RE.test(gameId)) return res.status(400).json({ success: false, message: 'This casino game is not available.' });
+  if (!juanai.configured()) return res.status(503).json({ success: false, message: 'Casino is not available right now. Please try again later.' });
+  const list = await juanai.listGames();                               // a JuanAI outage is handled by fail() (503 "starting up")
+  const game = (list || []).find(g => String(g.gameId).toLowerCase() === gameId.toLowerCase());
+  if (!game || HIDDEN_STATUS.test(String(game.status || ''))) return res.status(404).json({ success: false, message: 'This casino game is not available.' });
+
+  const r = await juanai.launch(game.gameId, req.user._id, req.user.username || req.user.name || String(req.user._id));
+  const d = (r && r.data && typeof r.data === 'object') ? r.data : (r || {});
+  let url = d.launchUrl || d.url || d.gameUrl || d.link || r?.launchUrl || r?.url || r?.gameUrl || game.gameUrl || '';
+  const base = juanai.cfg().base;
+  if (typeof url === 'string' && url.startsWith('/')) url = base + url;
+  if (typeof url !== 'string' || !/^https:\/\//i.test(url) && !/^http:\/\/(localhost|127\.)/i.test(url)) {
+    console.error('[juanai-casino-launch] no usable game URL for', game.gameId);
+    return res.status(502).json({ success: false, message: 'The game could not be started. Please try again.' });
+  }
+  const mode = String(d.mode || r?.mode || game.launchMode || 'real-money');
+  const realMoney = d.realMoney === true || r?.realMoney === true || (d.realMoney === undefined && r?.realMoney === undefined && mode === 'real-money');
+  return res.json({
+    success: true, gameId: game.gameId, mode: realMoney ? 'real-money' : mode, realMoney, currency: 'KES', launchUrl: url,
+    balance: d.balance == null ? null : Number(d.balance),
+    game: { gameId: game.gameId, id: game.gameId, name: game.name, category: game.category, launchMode: realMoney ? 'real-money' : mode, realMoney }
+  });
+}
+
 // Keep JuanAI awake and the catalogue warm (so the lobby and launches never wait on a cold start).
 if (!process.env.SAFARIBET_WORKER_RUNTIME && juanai.configured()) {
   const t0 = setTimeout(() => juanai.warm(), 3000); if (t0.unref) t0.unref();
@@ -142,14 +176,10 @@ router.post('/launch', auth, actionLimiter, requireLaunchReady, async (req, res)
   try {
     const gameId = gameIdFrom(req);
     if (!gameId) return res.status(400).json({ success: false, message: 'gameId is required.' });
-    // The only real-money games in JuanAI are Aviator and JetX. Do not call
-    // /games here and do not wait for a cold catalogue. The player already
-    // tapped the game, so go straight to JuanAI's session endpoint and open
-    // the exact game URL with the signed utoken.
-    if (!['aviator', 'jetx'].includes(gameId)) {
-      return res.status(400).json({ success: false, message: 'Casino game is not available for real-money play.' });
-    }
-    const data = await launchFor(req.user, gameId);
+    // Aviator and JetX: do not call /games and do not wait for a cold catalogue; go straight to JuanAI's session endpoint
+    // and open the exact game URL with the signed utoken. All other games are looked up in the catalogue (launchCatalogueGame).
+    if (!isBuiltIn(gameId)) return await launchCatalogueGame(req, res, gameId);   // any other game JuanAI has added
+    const data = await launchFor(req.user, gameId.toLowerCase());
     if (!data?.launchUrl) return res.status(502).json({ success: false, message: 'The game could not be started. Please try again.' });
     res.json({
       success: true,
@@ -159,7 +189,7 @@ router.post('/launch', auth, actionLimiter, requireLaunchReady, async (req, res)
       currency: 'KES',
       launchUrl: data.launchUrl,
       balance: data.balance,
-      game: { gameId, id: gameId, name: gameId === 'aviator' ? 'Aviator' : 'JetX', launchMode: 'real-money', realMoney: true }
+      game: { gameId, id: gameId, name: gameId.toLowerCase() === 'aviator' ? 'Aviator' : 'JetX', launchMode: 'real-money', realMoney: true }
     });
   } catch (e) {
     console.error('[juanai-casino-launch] FULL ERROR:', {

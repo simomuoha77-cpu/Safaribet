@@ -62,25 +62,46 @@ function artRetry(img,id){
   // and JuanAI's own image route, instead of giving up after a few tries.
   if(n<=30) setTimeout(()=>{ img.src=(n%2===0 ? '/api/casino/juanai/art/'+id : '/casino-art/'+id+'.png')+'?r='+n; },Math.min(15000,3000*Math.ceil(n/2)));
 }
-function renderGames(){
-  // JuanAI owns the games. SafariBet already knows the two real-money games,
-  // so the lobby must never wait for a remote catalogue request.
-  games=[
-    {gameId:'aviator',id:'aviator',name:'Aviator',category:'crash',source:'juanai',launchMode:'real-money',realMoney:true},
-    {gameId:'jetx',id:'jetx',name:'JetX',category:'crash',source:'juanai',launchMode:'real-money',realMoney:true}
-  ];
-  const grid=document.getElementById('grid');
-  grid.innerHTML=games.map(g=>{
-    const id=g.gameId;
+const BUILTIN_GAMES=[
+  {gameId:'aviator',id:'aviator',name:'Aviator',category:'crash',source:'juanai',launchMode:'real-money',realMoney:true},
+  {gameId:'jetx',id:'jetx',name:'JetX',category:'crash',source:'juanai',launchMode:'real-money',realMoney:true}
+];
+let extraGames=[];   // every other game JuanAI has added to its casino catalogue
+function cardHtml(g){
+  const id=g.gameId;
+  if(id==='aviator'||id==='jetx'){
     const fallback=esc(g.name);   // the real JuanAI picture replaces this as soon as it loads (never an emoji)
     return `<div class="card" role="button" tabindex="0" data-id="${id}"><div class="art noimg"><span class="fallback"><b>${fallback}</b></span><img alt="${g.name}" src="/casino-art/${id}.png" onload="this.parentNode.classList.remove('noimg')" onerror="artRetry(this,'${id}')"></div><div class="body"><div class="name">${g.name}</div><div class="meta">Crash</div><span class="tag">REAL MONEY</span></div></div>`;
-  }).join('');
+  }
+  const pic=g.thumbnail||g.image||'';
+  const real=g.realMoney!==false && g.launchMode!=='demo';
+  const cat=String(g.category||'casino').replace(/[_-]+/g,' ');
+  return `<div class="card" role="button" tabindex="0" data-id="${esc(id)}"><div class="art noimg"><span class="fallback"><b>${esc(g.name)}</b></span>${/^https?:\/\//i.test(pic)?`<img alt="${esc(g.name)}" src="${esc(pic)}" loading="lazy" onload="this.parentNode.classList.remove('noimg')" onerror="this.remove()">`:''}</div><div class="body"><div class="name">${esc(g.name)}</div><div class="meta" style="text-transform:capitalize">${esc(cat)}</div><span class="tag">${real?'REAL MONEY':'DEMO'}</span></div></div>`;
+}
+function renderGames(){
+  // Aviator and JetX paint at once, before any network request; the rest of JuanAI's catalogue is added by loadGames().
+  games=BUILTIN_GAMES.concat(extraGames);
+  document.getElementById('grid').innerHTML=games.map(cardHtml).join('');
   document.getElementById('message').style.display='none';
 }
 
-async function loadGames(){
-  // Intentionally empty. Do NOT call JuanAI's catalogue from the lobby.
-  // JuanAI is contacted only when the player actually launches Aviator/JetX.
+async function loadGames(attempt=0){
+  // Background only (the two built-in cards are already on screen): ask JuanAI which other games it has and add them.
+  try{
+    const d=await api('/api/casino/juanai/games');
+    const list=Array.isArray(d&&d.data)?d.data:[];
+    const seen=new Set(['aviator','jetx']);
+    extraGames=list.filter(g=>{
+      if(!g||!g.gameId) return false;
+      const k=String(g.gameId).toLowerCase();
+      if(seen.has(k)) return false; seen.add(k);
+      return !/^(inactive|disabled|offline|hidden|maintenance|removed)$/i.test(String(g.status||''));
+    });
+    renderGames();
+    applyCasinoImages();
+  }catch(e){
+    if(attempt<4) setTimeout(()=>loadGames(attempt+1),4000*(attempt+1));   // JuanAI may be waking up
+  }
 }
 
 // Our own copy (/casino-art/<id>.png, kept in our database and by the phone's cache) is the ONLY picture source.
@@ -171,6 +192,7 @@ try{ fetch('/api/casino/juanai/prelaunch',{method:'POST',headers:headers(),cache
     .then(r=>r.json()).then(d=>{ if(d&&d.success&&d.launchUrl){ try{localStorage.setItem('sb_launch_'+id,JSON.stringify({at:Date.now(),url:d.launchUrl}));}catch(_){} } }).catch(()=>{});
 });
 loadCasinoImages(); // artwork sync is background-only and never blocks the lobby
+loadGames();        // adds every other game JuanAI has, behind the two cards that are already showing
 }
 // The games come from JuanAI. Until the JuanAI address/keys are set on the server nothing is shown (no placeholder games);
 // the moment they are set, the real games appear. The last answer is remembered so a connected lobby never flashes empty.

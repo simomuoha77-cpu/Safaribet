@@ -43,7 +43,7 @@ test('legacy /pages URLs redirect to clean URLs', async () => {
 });
 
 test('unknown casino game redirects to casino lobby', async () => {
-  const res = await worker.fetch(new Request('https://example.test/casino/play/not-a-game'), env());
+  const res = await worker.fetch(new Request('https://example.test/casino/play/not%20a%20game!'), env());
   assert.equal(res.status, 302);
   assert.equal(res.headers.get('location'), 'https://example.test/casino');
 });

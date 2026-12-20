@@ -25,8 +25,8 @@
 (function(){
   const id=location.pathname.split('/').filter(Boolean).pop().toLowerCase();
   const names={aviator:'Aviator',jetx:'JetX'};
-  if(!names[id]){location.replace('/casino');return;}
-  document.getElementById('title').textContent=names[id];
+  if(!/^[a-z0-9][a-z0-9_.:-]{0,79}$/.test(id)){location.replace('/casino');return;}   // any game JuanAI lists; the server checks it
+  document.getElementById('title').textContent=names[id]||id.replace(/[_.:-]+/g,' ').replace(/\b\w/g,function(c){return c.toUpperCase()});
   const loading=document.getElementById('loading'), frame=document.getElementById('game'), err=document.getElementById('err'), errText=document.getElementById('errText');
   const token=localStorage.getItem('token');
   function back(){location.href='/casino';}
@@ -67,6 +67,7 @@
       const r=await fetch('/api/casino/juanai/launch',{method:'POST',cache:'no-store',headers:authH,body:JSON.stringify({gameId:id})});
       let d={};try{d=await r.json()}catch(_){ }
       if(!r.ok||!d.success||!d.launchUrl) throw new Error(d.message||'Could not start the game.');
+      if(d.game&&d.game.name) document.getElementById('title').textContent=d.game.name;
       frame.src=d.launchUrl;
       frame.onload=()=>{loading.style.display='none';};
       try{localStorage.setItem('sb_launch_'+id,JSON.stringify({at:Date.now(),url:d.launchUrl}));}catch(_){}
