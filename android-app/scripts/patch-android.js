@@ -44,6 +44,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -63,9 +64,53 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        installCrashLogger();
         super.onCreate(savedInstanceState);
-        createNotificationChannel();
+        // Push-notification helpers must never be able to stop the app from opening.
+        try { createNotificationChannel(); } catch (Throwable ignored) { }
+        try { exposeNativeInfo(); } catch (Throwable ignored) { }
         showSplashOverlay();
+    }
+
+    // Lets the website ask "is Firebase really set up in this APK?" so it never calls Firebase when it is not
+    // (calling it without google-services.json would crash the app).
+    private void exposeNativeInfo() {
+        if (getBridge() == null || getBridge().getWebView() == null) return;
+        getBridge().getWebView().addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public boolean hasFirebase() {
+                return getResources().getIdentifier("google_app_id", "string", getPackageName()) != 0;
+            }
+        }, "SBNative");
+    }
+
+    // If the app ever crashes, write the error to Downloads/safaribet-crash.txt so it can be read and the cause fixed.
+    private void installCrashLogger() {
+        try {
+            final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+            Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+                @Override
+                public void uncaughtException(Thread thread, Throwable error) {
+                    try {
+                        java.io.StringWriter sw = new java.io.StringWriter();
+                        error.printStackTrace(new java.io.PrintWriter(sw));
+                        String text = "SafariBet crash " + new java.util.Date() + "\\nAndroid " + Build.VERSION.RELEASE + " / " + Build.MODEL + "\\n\\n" + sw;
+                        if (Build.VERSION.SDK_INT >= 29) {
+                            android.content.ContentValues v = new android.content.ContentValues();
+                            v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "safaribet-crash.txt");
+                            v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+                            v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+                            Uri uri = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                            if (uri != null) {
+                                java.io.OutputStream out = getContentResolver().openOutputStream(uri);
+                                if (out != null) { out.write(text.getBytes("UTF-8")); out.close(); }
+                            }
+                        }
+                    } catch (Throwable ignored) { }
+                    if (previous != null) previous.uncaughtException(thread, error);
+                }
+            });
+        } catch (Throwable ignored) { }
     }
 
     // High-importance channel (banner + sound, visible on the lock screen) for push and local notifications. It is created

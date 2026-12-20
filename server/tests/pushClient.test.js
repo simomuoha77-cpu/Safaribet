@@ -8,8 +8,8 @@ const jwt = id => 'x.' + Buffer.from(JSON.stringify({ id })).toString('base64url
 const tick = () => new Promise(r => setImmediate(r));
 async function settle() { for (let i = 0; i < 20; i++) await tick(); }
 
-function makeApp({ native = true, withPush = true, perm = 'granted', seenKey } = {}) {
-  const store = {}; if (seenKey !== undefined) store.sb_notified = seenKey;
+function makeApp({ native = true, withPush = true, perm = 'granted', seenKey, firebase, preset } = {}) {
+  const store = Object.assign({}, preset || {}); if (seenKey !== undefined) store.sb_notified = seenKey;
   const localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } };
   const log = { fetch: [], register: 0, unregister: 0, removeDelivered: 0, scheduled: [], go: [], loadNotifs: 0, requested: 0 };
   const listeners = {}; const mkPlugin = names => { const p = {}; for (const n of names) p[n] = async () => ({}); p.addListener = async (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); }; return p; };
@@ -21,6 +21,7 @@ function makeApp({ native = true, withPush = true, perm = 'granted', seenKey } =
   window.Capacitor = { isNativePlatform: () => native, Plugins: withPush ? { PushNotifications: PN, LocalNotifications: LN } : { LocalNotifications: LN } };
   window.SB = { timers: { setTimeout: (fn) => setImmediate(fn) }, go: u => log.go.push(u) };
   window.loadNotifications = () => { log.loadNotifs++; };
+  if (firebase !== undefined) window.SBNative = { hasFirebase: () => firebase };
   const fetch = async (url, init) => { log.fetch.push({ url, init }); return { ok: true, status: 200, json: async () => ({ success: true }) }; };
   new Function('window', 'document', 'localStorage', 'fetch', 'EventTarget', 'atob', src)(window, document, localStorage, fetch, EventTarget, atob);
   const emit = (ev, payload) => Promise.all((listeners[ev] || []).map(f => f(payload)));
@@ -93,6 +94,17 @@ function makeApp({ native = true, withPush = true, perm = 'granted', seenKey } =
 
   // server rejects (expired login)
   a = makeApp(); a.store.token = jwt('u'); a.window.fetch = null; await a.SBPush.sync(); await settle();
+
+  // Firebase missing in this APK: never call Firebase (that would crash the app)
+  a = makeApp({ firebase: false }); a.store.token = jwt('u'); await a.SBPush.sync(); await settle();
+  ok(a.log.register === 0 && a.store.sb_push_active === undefined && a.SBPush.localDecision(young) === 'show', 'APK without Firebase config: push is skipped, app keeps working');
+  a = makeApp({ firebase: true }); a.store.token = jwt('u'); await a.SBPush.sync(); await settle();
+  ok(a.log.register === 1 && !!a.store.sb_push_try, 'Firebase present: registers, and leaves a "trying" marker until Firebase answers');
+  await a.emit('registration', { value: 'T-OK' }); await settle();
+  ok(a.store.sb_push_try === undefined, 'marker is cleared once Firebase answers');
+  // the app died while asking Firebase last time: marker still there at startup
+  a = makeApp({ preset: { sb_push_try: String(Date.now() - 5000), token: jwt('u') } }); await a.SBPush.sync(); await settle();
+  ok(a.log.register === 0 && Number(a.store.sb_push_off) > Date.now() && a.store.sb_push_try === undefined, 'crash-loop breaker: after a crash push is paused for hours, the app opens normally');
 
   // old app without the plugin
   a = makeApp({ withPush: false }); a.store.token = jwt('u'); await a.SBPush.sync(); await settle();

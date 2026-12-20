@@ -25,7 +25,7 @@
   var LN = Plugins.LocalNotifications || null;
   var CHANNEL = 'safaribet_alerts';
   var DAY = 24 * 3600 * 1000;
-  var K_REG = 'sb_push_reg', K_ACTIVE = 'sb_push_active', K_SEEN = 'sb_notified';
+  var K_REG = 'sb_push_reg', K_ACTIVE = 'sb_push_active', K_SEEN = 'sb_notified', K_TRY = 'sb_push_try', K_OFF = 'sb_push_off';
 
   // Timers/listeners made through window.* are cleaned up by router.js on every page change; these must survive.
   var later = (window.SB && window.SB.timers && window.SB.timers.setTimeout) || function (fn, ms) { return window.setTimeout(fn, ms); };
@@ -36,6 +36,13 @@
   function del(k) { try { localStorage.removeItem(k); } catch (e) {} }
   function readReg() { try { var r = JSON.parse(get(K_REG) || 'null'); return r && r.token ? r : null; } catch (e) { return null; } }
   function pause(ms) { return new Promise(function (res) { later(res, ms); }); }
+
+  // Safety net: the flag is set right before asking Firebase for a token and cleared when Firebase answers. If it is still
+  // set when the app starts again, the app died in between, so push is switched off for 6 hours (the local-notification
+  // fallback keeps working) instead of crashing the app again and again.
+  if (Number(get(K_TRY))) { del(K_TRY); set(K_OFF, String(Date.now() + 6 * 3600 * 1000)); }
+  function pushSwitchedOff() { var t = Number(get(K_OFF)); return !!t && Date.now() < t; }
+  function firebaseMissing() { var n = window.SBNative; return !!(n && typeof n.hasFirebase === 'function' && !n.hasFirebase()); }
 
   function jwtUser(t) {
     try { var p = String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'); return String(JSON.parse(atob(p + '==='.slice((p.length + 3) % 4))).id || ''); } catch (e) { return ''; }
@@ -128,8 +135,8 @@
   function listen() {
     if (listening) return; listening = true;
     if (PN) {
-      PN.addListener('registration', function (t) { onToken(t && t.value); });
-      PN.addListener('registrationError', function () { setActive(false); });   // e.g. no Google Play services: local fallback takes over
+      PN.addListener('registration', function (t) { del(K_TRY); onToken(t && t.value); });
+      PN.addListener('registrationError', function () { del(K_TRY); setActive(false); });   // e.g. no Google Play services: local fallback takes over
       PN.addListener('pushNotificationReceived', function (n) {                // app is open: Android does not show it, so we do
         var d = (n && n.data) || {};
         markSeen(d.notificationId);
@@ -163,7 +170,10 @@
       if (reg && reg.uid && reg.uid !== uid) { await teardown(reg); reg = null; }   // a different player logged in on this phone
       if (!(await ensurePermission())) { setActive(false); return; }
       if (registeredThisSession && reg && Date.now() - reg.at < DAY) { setActive(true); return; }
+      if (pushSwitchedOff()) { setActive(false); return; }
+      if (firebaseMissing()) { setActive(false); return; }        // this APK has no Firebase config: never call Firebase
       registeredThisSession = true;
+      set(K_TRY, String(Date.now()));
       await PN.register();          // answers through the "registration" event (also tells us when FCM rotated the token)
     } catch (e) { /* never break the page */ } finally { busy = false; }
   }
