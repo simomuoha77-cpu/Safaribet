@@ -177,7 +177,8 @@ export default {
     }
     if (path.startsWith('/casino/play/')) {
       const game = path.split('/').pop().toLowerCase();
-      if (!['aviator', 'jetx'].includes(game)) return Response.redirect(new URL('/casino', request.url), 302);
+      // any game id JuanAI lists is allowed here (the page asks the server to launch it; the server checks the catalogue)
+      if (!/^[a-z0-9][a-z0-9_.:-]{0,79}$/.test(game)) return Response.redirect(new URL('/casino', request.url), 302);
       return servePage(env, request, '/pages/casino-game.html');
     }
     const legacyPage = path.match(/^\/pages\/([^/]+)$/);

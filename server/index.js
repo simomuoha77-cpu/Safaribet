@@ -458,7 +458,7 @@ const PAGE_MAP = {
 // it uses the logged-in SafariBet token to request the signed JuanAI launch URL.
 app.get('/casino/play/:gameId', (req, res) => {
   const gameId = String(req.params.gameId || '').trim().toLowerCase();
-  if (!['aviator', 'jetx'].includes(gameId)) return res.redirect('/casino');
+  if (!/^[a-z0-9][a-z0-9_.:-]{0,79}$/.test(gameId)) return res.redirect('/casino');   // any game JuanAI lists
   res.sendFile(path.join(__dirname, '../public/pages/casino-game.html'));
 });
 
