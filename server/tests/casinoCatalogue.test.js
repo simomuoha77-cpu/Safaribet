@@ -45,7 +45,7 @@ const svc = require('../services/juanaiPartnerCasino');
   // public route
   const router = require('../routes/juanaiCasino');
   const rt = router.routes.find(r => r.m === 'GET' && r.p === '/games');
-  ok(rt.hs.length === 2, '/games has no login step (only the "configured" check + handler)');
+  ok(rt.hs.length === 1, '/games has no login step (a single public handler)');
   const res = await new Promise((resolve, reject) => { const o = { code: 200, h: {}, status(c) { this.code = c; return this; }, set(k, v) { this.h[k] = v; return this; }, json(b) { this.body = b; resolve(this); } }; let i = 0; const next = () => { const f = rt.hs[i++]; if (f) Promise.resolve(f({ headers: {}, body: {} }, o, next)).catch(reject); }; next(); setTimeout(() => reject(new Error('no answer')), 3000); });
   ok(res.code === 200 && res.body.success && res.body.count === 3, 'a visitor who is not logged in gets the game list');
   const dump = JSON.stringify(res.body);

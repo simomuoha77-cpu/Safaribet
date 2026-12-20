@@ -14,7 +14,7 @@ const CATALOGUE = [
 ];
 state.list = CATALOGUE;
 const juanaiStub = {
-  configured: () => state.configured, cfg: () => ({ base: 'https://juan.example', legacyKey: 'k' }), isTransient: e => !!(e && e.transient),
+  configError: () => (state.configured ? null : 'JUANAI_CASINO_API_SECRET is not configured'), configured: () => state.configured, cfg: () => ({ base: 'https://juan.example', legacyKey: 'k' }), isTransient: e => !!(e && e.transient),
   listGames: async () => { if (state.listError) throw state.listError; return state.list; },
   launch: async (...a) => { calls.launch.push(a); if (state.launchError) throw state.launchError; return state.launchResult; },
   launchDirect: async (id) => { calls.direct.push(id); return { success: true, launchUrl: 'https://juan.example/casino/' + id + '.html?utoken=x', balance: 10 }; },
@@ -75,6 +75,12 @@ const launch = id => call('POST', '/launch', { gameId: id });
   ok(r.code === 503 && r.body.retryable === true, 'JuanAI asleep while reading the catalogue -> "starting up, try again", not a crash'); state.listError = null;
   state.launchError = Object.assign(new Error('boom'), { status: 500 }); r = await launch('mines-pro'); ok(r.code === 502, 'JuanAI launch failure -> friendly 502'); state.launchError = null;
   state.configured = false; r = await launch('mines-pro'); ok(r.code === 503, 'casino keys not configured -> 503'); state.configured = true;
+
+  // owner diagnostics on the public /games answer
+  state.configured = false; r = await call('GET', '/games'); ok(r.code === 503 && r.body.setup === 'JUANAI_CASINO_API_SECRET is not configured' && !/[=:]\s*\S{20,}/.test(JSON.stringify(r.body.setup)), '/games says WHICH setting is missing (name only)'); state.configured = true;
+  state.listError = Object.assign(new Error('bad creds'), { status: 401, upstream: { success: false, error: { code: 'INVALID_API_CREDENTIALS' } } }); r = await call('GET', '/games');
+  ok(r.code === 502 && r.body.detail === 'INVALID_API_CREDENTIALS', '/games shows what JuanAI answered (e.g. INVALID_API_CREDENTIALS)');
+  state.listError = Object.assign(new Error('x'), { status: 403, upstream: { error: { code: 'INSUFFICIENT_SCOPE' } } }); r = await call('GET', '/games'); ok(r.body.detail === 'INSUFFICIENT_SCOPE', '  wrong-product key (Football key on casino) -> INSUFFICIENT_SCOPE'); state.listError = null;
 
   // built-in-only native APIs are unchanged
   r = await call('GET', '/state/:gameId', null, { gameId: 'mines-pro' }); ok(r.code === 400, 'SafariBet-native crash-game API (state) stays Aviator/JetX only');

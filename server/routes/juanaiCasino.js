@@ -159,7 +159,10 @@ router.get('/images', requireConfigured, async (req, res) => {
 
 // PUBLIC on purpose (no login): the lobby shows the game names and pictures to everybody, including visitors who are not logged in.
 // Only display fields are returned. Playing (/launch) still needs a login. The catalogue is cached in memory, so this is cheap.
-router.get('/games', requireConfigured, async (req, res) => {
+router.get('/games', async (req, res) => {
+  // Setup help for the owner: says WHICH setting is missing (the name only, never a value) or what JuanAI answered.
+  const missing = juanai.configError ? juanai.configError() : null;
+  if (missing) return res.status(503).json({ success: false, message: 'Casino is not available right now. Please try again later.', setup: missing });
   try {
     const data = await juanai.listGames();
     const safe = data.map(g => ({
@@ -168,7 +171,11 @@ router.get('/games', requireConfigured, async (req, res) => {
     }));
     res.set('Cache-Control', 'public, max-age=60');
     res.json({ success: true, count: safe.length, data: safe });
-  } catch (e) { fail(res, e, 'Casino games are unavailable right now.'); }
+  } catch (e) {
+    const detail = String((e && e.upstream && e.upstream.error && e.upstream.error.code) || (e && e.upstream && e.upstream.code) || (e && e.code) || (e && e.status ? 'HTTP ' + e.status : '') || 'no answer from JuanAI').slice(0, 80);
+    const json = res.json.bind(res); res.json = b => json(Object.assign({}, b, { detail }));
+    fail(res, e, 'Casino games are unavailable right now.');
+  }
 });
 
 // Called by the lobby in the background: wakes JuanAI and creates the player's game session
