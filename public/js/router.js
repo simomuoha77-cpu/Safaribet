@@ -39,6 +39,8 @@
   // ── Originals (the router itself must never be tracked/cleaned up) ──
   var _st = window.setTimeout, _si = window.setInterval, _ct = window.clearTimeout, _ci = window.clearInterval;
   var _raf = window.requestAnimationFrame, _caf = window.cancelAnimationFrame;
+  // Un-tracked timers for code that must survive page changes (js/push.js): the wrappers below are cleared on every page swap.
+  SB.timers = { setTimeout: function () { return _st.apply(window, arguments); } };
   var _fetch = window.fetch ? window.fetch.bind(window) : null;
   var _push = history.pushState.bind(history), _rep = history.replaceState.bind(history);
   var _winAdd = window.addEventListener, _winRem = window.removeEventListener;
@@ -787,4 +789,22 @@
   }
   _docAdd.call(document, 'touchstart', pageIntent, { passive: true });
   _docAdd.call(document, 'mousedown', pageIntent, true);
+  // ── Android app only: push notifications (Firebase Cloud Messaging) ──
+  // js/push.js is downloaded and run ONLY inside the Capacitor app; a normal browser never loads it.
+  (function () {
+    var loaded = false;
+    function loadPush() {
+      if (loaded) return;
+      var c = window.Capacitor;
+      if (!(c && (typeof c.isNativePlatform === 'function' ? c.isNativePlatform() : (c.platform && c.platform !== 'web')))) return;
+      loaded = true;
+      var el = document.createElement('script');
+      el.src = '/js/push.js';
+      el.async = true;
+      (document.head || document.documentElement).appendChild(el);
+    }
+    loadPush();
+    _winAdd.call(window, 'DOMContentLoaded', loadPush);
+    _winAdd.call(window, 'load', loadPush);
+  })();
 })();

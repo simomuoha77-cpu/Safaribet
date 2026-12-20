@@ -29,6 +29,9 @@ fs.mkdirSync(javaDir, { recursive: true });
 fs.writeFileSync(path.join(javaDir, 'MainActivity.java'), `package top.safaribet.app;
 
 import android.Manifest;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -53,11 +56,50 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     private static final String HOME = "https://safaribet.top";
+    // Same id the server sends in every push (android.notification.channel_id) and the web app uses for local notifications.
+    private static final String CHANNEL_ID = "safaribet_alerts";
+    // Pages a notification tap may open (the server sends one of these in the "url" data field).
+    private static final String[] PUSH_PATHS = {"/", "/my-bets", "/account", "/deposit", "/withdraw", "/casino", "/referral", "/jackpot"};
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        createNotificationChannel();
         showSplashOverlay();
+    }
+
+    // High-importance channel (banner + sound, visible on the lock screen) for push and local notifications. It is created
+    // here, at every start, so it already exists when the first push arrives while the app is closed.
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null || nm.getNotificationChannel(CHANNEL_ID) != null) return;
+        NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "SafariBet alerts", NotificationManager.IMPORTANCE_HIGH);
+        ch.setDescription("Bet results, deposits, withdrawals, bonuses and announcements");
+        ch.enableVibration(true);
+        nm.createNotificationChannel(ch);
+    }
+
+    // Tapping a push notification while the app is closed, in the background or the phone was locked: Android starts the app
+    // with the push data as intent extras. Our server sends the page to open in "url" (plus "notificationId").
+    // Only these known same-site pages are accepted, so a forged notification can never open another site.
+    private boolean openPushTarget(Intent intent) {
+        if (intent == null) return false;
+        Bundle extras = intent.getExtras();
+        if (extras == null) return false;
+        Object u = extras.get("url");
+        Object id = extras.get("notificationId");
+        if (!(u instanceof String) || !(id instanceof String)) return false;   // not one of our pushes
+        intent.removeExtra("url");
+        intent.removeExtra("notificationId");
+        String path = (String) u;
+        boolean known = false;
+        for (String p : PUSH_PATHS) if (p.equals(path)) known = true;
+        if (!known) return false;
+        WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+        if (webView == null) return false;
+        webView.loadUrl(HOME + path);
+        return true;
     }
 
     // Launch screen: the SafariBet icon, a row of sport icons and moving dots, shown until the site has loaded.
@@ -160,6 +202,7 @@ public class MainActivity extends BridgeActivity {
     // A safaribet.top link tapped anywhere (WhatsApp, SMS, browser...) opens inside the app, on that exact page.
     private void openLink(Intent intent) {
         if (intent == null) return;
+        if (openPushTarget(intent)) return;
         Uri data = intent.getData();
         if (data == null) return;
         String url = data.toString();
@@ -216,5 +259,44 @@ edit('src/main/AndroidManifest.xml', s => {
 edit('src/main/res/values/styles.xml', s => s.includes('windowSplashScreenBackground') ? s :
   s.replace(/(<style name="AppTheme\.NoActionBarLaunch"[^>]*>)/, '$1\n        <item name="windowSplashScreenBackground">#0a0e0a</item>\n        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>'));
 console.log('pull-to-refresh added');
+
+// ── Firebase Cloud Messaging (push notifications) ──
+// Default channel / icon / colour Firebase uses when a push arrives while the app is closed (the server also sends them per message).
+edit('src/main/AndroidManifest.xml', s => {
+  if (s.includes('com.google.firebase.messaging.default_notification_channel_id')) return s;
+  return s.replace('</application>',
+    '    <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="safaribet_alerts" />\n' +
+    '        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_safaribet" />\n' +
+    '        <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/sb_notification_color" />\n' +
+    '    </application>');
+});
+// Status-bar icon (Android requires a flat, single-colour icon: a white bell) and the accent colour.
+const resDir = path.join(root, 'src', 'main', 'res');
+fs.mkdirSync(path.join(resDir, 'drawable'), { recursive: true });
+fs.mkdirSync(path.join(resDir, 'values'), { recursive: true });
+fs.writeFileSync(path.join(resDir, 'drawable', 'ic_stat_safaribet.xml'),
+  '<?xml version="1.0" encoding="utf-8"?>\n' +
+  '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">\n' +
+  '    <path android:fillColor="#FFFFFFFF" android:pathData="M12,22c1.1,0 2,-0.9 2,-2h-4c0,1.1 0.89,2 2,2zM18,16v-5c0,-3.07 -1.64,-5.64 -4.5,-6.32V4c0,-0.83 -0.67,-1.5 -1.5,-1.5s-1.5,0.67 -1.5,1.5v0.68C7.63,5.36 6,7.92 6,11v5l-2,2v1h16v-1l-2,-2z" />\n' +
+  '</vector>\n');
+fs.writeFileSync(path.join(resDir, 'values', 'safaribet_push.xml'),
+  '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="sb_notification_color">#00C853</color>\n</resources>\n');
+
+// Firebase config: google-services.json comes from the build (a GitHub secret), never from Git. Without it the app still builds
+// and works, but cannot receive push notifications (the web app then keeps using its local-notification fallback).
+if (!fs.existsSync(path.join(root, 'google-services.json'))) console.warn('WARNING: android/app/google-services.json is missing - this APK will NOT receive push notifications.');
+// The Capacitor template already applies the Google Services Gradle plugin when google-services.json exists; make sure of it.
+edit('build.gradle', s => s.includes('com.google.gms.google-services') ? s :
+  s.trimEnd() + "\n\ntry {\n    def servicesJSON = file('google-services.json')\n    if (servicesJSON.text) {\n        apply plugin: 'com.google.gms.google-services'\n    }\n} catch(Exception e) {\n    logger.info(\"google-services.json not found, google-services plugin not applied. Push Notifications won't work\")\n}\n");
+{
+  const rootGradle = path.join(root, '..', 'build.gradle');
+  if (fs.existsSync(rootGradle)) {
+    const g = fs.readFileSync(rootGradle, 'utf8');
+    if (!g.includes('com.google.gms:google-services')) {
+      const g2 = g.replace(/(classpath\s+['"]com\.android\.tools\.build:gradle:[^'"]+['"])/, "$1\n        classpath 'com.google.gms:google-services:4.4.2'");
+      if (g2 === g) console.warn('could not add the google-services classpath to android/build.gradle'); else fs.writeFileSync(rootGradle, g2);
+    }
+  }
+}
 
 console.log('patched: versionName', versionName, 'versionCode', versionCode);

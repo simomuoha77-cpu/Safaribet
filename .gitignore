@@ -43,3 +43,10 @@ node_modules/
 .dev.vars
 package.json.before-mongoose9
 package-lock.json.before-mongoose9
+
+# Firebase / FCM credentials - NEVER commit these (use GitHub secrets for the APK build and `wrangler secret put` for the server)
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+*firebase-adminsdk*.json
+android-app/android/

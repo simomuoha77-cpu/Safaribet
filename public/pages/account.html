@@ -747,7 +747,7 @@ async function confirmSelfExclude(){
   }catch{err.textContent='Connection error';err.style.display='block'}
 }
 
-function logout(){localStorage.removeItem('token');localStorage.removeItem('user');SB.go('/login')}
+function logout(){try{if(window.SBPush)window.SBPush.unregister()}catch(e){}localStorage.removeItem('token');localStorage.removeItem('user');SB.go('/login')}
 function openModal(id){
   document.getElementById(id).classList.add('on');
   if(id==='sessionsModal') loadSessions();

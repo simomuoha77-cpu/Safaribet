@@ -271,6 +271,7 @@ router.post('/user/:id/notify', wrap(async (req, res) => {
   if (!message) return res.status(400).json({ success: false, message: 'Message is required.' });
   const n = await Notification.create({ userId: u._id, type: 'system', title, message, data: { admin: true } });
   try { const bc = require('../services/notificationService').getBroadcaster(); if (bc) bc(String(u._id), n); } catch (_) {}
+  try { await require('../services/pushService').pushNotification(n); } catch (_) {}
   audit(req, 'user.notify', 'User', u._id, { username: u.username });
   res.json({ success: true, message: 'Sent to ' + u.username + "'s notifications." });
 }));
@@ -313,6 +314,7 @@ router.post('/users/bulk', wrap(async (req, res) => {
       const title = clean(b.title, 80) || 'Message from SafariBet';
       const docs = await Notification.insertMany(ids.map(id => ({ userId: id, type: 'system', title, message: value, data: { admin: true } })));
       try { const bc = require('../services/notificationService').getBroadcaster(); if (bc) docs.forEach(d => { try { bc(String(d.userId), d); } catch (_) {} }); } catch (_) {}
+      try { await require('../services/pushService').pushNotifications(docs); } catch (_) {}
       r = { modifiedCount: docs.length }; msg = 'notified'; break;
     }
     default: return res.status(400).json({ success: false, message: 'Unknown action' });
@@ -401,6 +403,7 @@ async function runCampaign(c) {
       for (let i = 0; i < users.length; i += 500) {
         const docs = await Notification.insertMany(users.slice(i, i + 500).map(u => ({ userId: u._id, type: 'promotion', title: c.title || c.name, message: c.message, data: { campaignId: String(c._id) } })));
         sent += docs.length; if (bc) docs.forEach(d => { try { bc(String(d.userId), d); } catch (_) {} });
+        try { await require('../services/pushService').pushNotifications(docs); } catch (_) {}
       }
     }
     if (c.channel === 'sms' || c.channel === 'both') {

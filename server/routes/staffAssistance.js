@@ -427,7 +427,10 @@ router.post('/tickets/:id/reply', auth.requirePerm('tickets.reply'), wrap(async 
   const upd = await SupportTicket.findOneAndUpdate({ _id: t._id, status: t.status }, { $set: set, $push: { messages: { kind: 'customer', by: req.staff._id, byName: req.staff.username, body }, history: { action: 'reply', by: req.staff._id, byName: req.staff.username, from: t.status, to: set.status || t.status } } }, { new: true });
   if (!upd) return bad(res, 'The ticket changed while you were replying. Reload and try again.', 409);
   // customer-facing: delivered through the player's existing in-app notifications
-  try { await Notification.create({ userId: t.userId, type: 'system', title: 'Reply from SafariBet Support', message: body.slice(0, 600), data: { ticketNo: t.ticketNo } }); } catch (e) { console.error('[staff-reply-notify]', e.message); }
+  try {
+    const replyNote = await Notification.create({ userId: t.userId, type: 'system', title: 'Reply from SafariBet Support', message: body.slice(0, 600), data: { ticketNo: t.ticketNo } });
+    try { await require('../services/pushService').pushNotification(replyNote); } catch (_) {}   // Android push too (no-op when FCM is off)
+  } catch (e) { console.error('[staff-reply-notify]', e.message); }
   await audit.record('ticket.reply', { req, staff: req.staff, targetType: 'ticket', targetId: t.ticketNo });
   res.json({ success: true, ticket: ticketView(upd) });
 }));
