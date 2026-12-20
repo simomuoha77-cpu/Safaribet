@@ -2679,6 +2679,40 @@ function previewNewBanner(){
   reader.readAsDataURL(file);
 }
 
+// ── Image uploads ──
+// Phone photos/screenshots are often bigger than the 4 MB the server accepts. When the server refuses a body it has not
+// finished reading, the browser only sees a dropped connection and showed "check connection". So big PNG/JPG/WEBP images are
+// shrunk here first (same look, smaller file). GIFs are left alone (shrinking would stop the animation).
+const SB_IMG_MAX = 3.5 * 1024 * 1024;
+async function sbPrepareImage(file){
+  if (!file || file.size <= SB_IMG_MAX || !/^image\/(png|jpe?g|webp)$/.test(file.type)) return file;
+  const bmp = await (window.createImageBitmap ? createImageBitmap(file) : new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); }));
+  let scale = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+  for (let attempt = 0; attempt < 7; attempt++) {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * scale)); c.height = Math.max(1, Math.round(bmp.height * scale));
+    const x = c.getContext('2d'); x.drawImage(bmp, 0, 0, c.width, c.height);
+    let blob = await new Promise(r => c.toBlob(r, 'image/webp', 0.9));
+    if (!blob || blob.type !== 'image/webp') {                       // browser cannot write WEBP: use JPEG on a white background
+      const x2 = c.getContext('2d'); x2.globalCompositeOperation = 'destination-over'; x2.fillStyle = '#fff'; x2.fillRect(0, 0, c.width, c.height);
+      blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88));
+    }
+    if (blob && blob.size <= SB_IMG_MAX) {
+      const ext = blob.type === 'image/webp' ? '.webp' : '.jpg';
+      return new File([blob], (file.name || 'image').replace(/\.[^.]+$/, '') + ext, { type: blob.type });
+    }
+    scale *= 0.8;
+  }
+  throw new Error('This image is too big even after shrinking. Please choose a smaller picture.');
+}
+// Sends an image form and ALWAYS answers with a readable { success, message } (never throws), so the real reason is shown.
+async function sbUploadForm(url, fd){
+  let r;
+  try { r = await fetch(url, { method: 'POST', headers: { 'Authorization': 'Bearer ' + ADMIN_TOKEN }, body: fd }); }
+  catch (e) { return { success: false, message: 'Could not reach the server (your connection dropped, or the file was refused). Try again.' }; }
+  try { return await r.json(); }
+  catch (_) { return { success: false, message: 'The server answered HTTP ' + r.status + ' with an unexpected reply. Try again in a moment.' }; }
+}
 async function addBannerToCarousel(){
   const el = document.getElementById('bannerCarouselRes');
   const file = document.getElementById('newBannerFile').files[0];
@@ -2686,14 +2720,9 @@ async function addBannerToCarousel(){
   el.style.display='block'; el.className='res'; el.textContent='Uploading...';
   try {
     const fd = new FormData();
-    fd.append('image', file);
+    fd.append('image', await sbPrepareImage(file));
     fd.append('link', document.getElementById('newBannerLink').value.trim());
-    const r = await fetch('/api/admin/banners', {
-      method: 'POST',
-      headers: { 'Authorization': 'Bearer '+ADMIN_TOKEN },
-      body: fd
-    });
-    const d = await r.json();
+    const d = await sbUploadForm('/api/admin/banners', fd);
     if (d.success) {
       el.className='res ok'; el.textContent='✅ Added to carousel — live on homepage now';
       document.getElementById('newBannerFile').value = '';
@@ -2704,7 +2733,7 @@ async function addBannerToCarousel(){
       el.className='res er'; el.textContent='❌ '+(d.message||'Upload failed');
     }
   } catch(e) {
-    el.className='res er'; el.textContent='❌ Upload failed — check connection';
+    el.className='res er'; el.textContent='❌ '+((e && e.message) || 'Upload failed — please try again');
   }
 }
 
@@ -2743,21 +2772,16 @@ async function saveBanner(){
   try {
     if (file) {
       const fd = new FormData();
-      fd.append('image', file);
+      fd.append('image', await sbPrepareImage(file));
       fd.append('key', 'banner');
-      const r = await fetch('/api/admin/upload-image', {
-        method: 'POST',
-        headers: { 'Authorization': 'Bearer '+ADMIN_TOKEN },
-        body: fd
-      });
-      const ud = await r.json();
+      const ud = await sbUploadForm('/api/admin/upload-image', fd);
       if (!ud.success) { el.className='res er'; el.textContent='❌ '+(ud.message||'Image upload failed'); return; }
     }
     const d = await api('/api/admin/content',{method:'POST',body:JSON.stringify({key:'banner',value:document.getElementById('bannerText').value,link:document.getElementById('bannerLink').value})});
     if(d.success){el.className='res ok';el.textContent='✅ Banner updated — live on homepage now';document.getElementById('bannerImageFile').value='';}
     else{el.className='res er';el.textContent='❌ Failed';}
   } catch(e) {
-    el.className='res er'; el.textContent='❌ Upload failed — check connection';
+    el.className='res er'; el.textContent='❌ '+((e && e.message) || 'Upload failed — please try again');
   }
 }
 async function loadBannerForm(){
@@ -2801,18 +2825,13 @@ async function saveAviatorImage(){
   el.style.display='block'; el.className='res'; el.textContent='Uploading...';
   try {
     const fd = new FormData();
-    fd.append('image', file);
+    fd.append('image', await sbPrepareImage(file));
     fd.append('key', 'aviator');
-    const r = await fetch('/api/admin/upload-image', {
-      method: 'POST',
-      headers: { 'Authorization': 'Bearer '+ADMIN_TOKEN },
-      body: fd
-    });
-    const ud = await r.json();
+    const ud = await sbUploadForm('/api/admin/upload-image', fd);
     if (ud.success) { el.className='res ok'; el.textContent='✅ Aviator thumbnail updated — live now'; document.getElementById('aviatorImageFile').value=''; }
     else { el.className='res er'; el.textContent='❌ '+(ud.message||'Upload failed'); }
   } catch(e) {
-    el.className='res er'; el.textContent='❌ Upload failed — check connection';
+    el.className='res er'; el.textContent='❌ '+((e && e.message) || 'Upload failed — please try again');
   }
 }
 
@@ -3087,21 +3106,16 @@ async function savePopup(){
   try {
     if (file) {
       const fd = new FormData();
-      fd.append('image', file);
+      fd.append('image', await sbPrepareImage(file));
       fd.append('key', 'popup');
-      const r = await fetch('/api/admin/upload-image', {
-        method: 'POST',
-        headers: { 'Authorization': 'Bearer '+ADMIN_TOKEN },
-        body: fd
-      });
-      const ud = await r.json();
+      const ud = await sbUploadForm('/api/admin/upload-image', fd);
       if (!ud.success) { el.className='res er'; el.textContent='❌ '+(ud.message||'Image upload failed'); return; }
     }
     const d = await api('/api/admin/content',{method:'POST',body:JSON.stringify({key:'popup',link:document.getElementById('popupLink').value})});
     if(d.success){el.className='res ok';el.textContent='✅ Popup ad updated';document.getElementById('popupImageFile').value='';}
     else{el.className='res er';el.textContent='❌ Failed';}
   } catch(e) {
-    el.className='res er'; el.textContent='❌ Upload failed — check connection';
+    el.className='res er'; el.textContent='❌ '+((e && e.message) || 'Upload failed — please try again');
   }
 }
 async function togglePopup(){
