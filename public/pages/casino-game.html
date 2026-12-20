@@ -68,6 +68,7 @@
       let d={};try{d=await r.json()}catch(_){ }
       if(!r.ok||!d.success||!d.launchUrl) throw new Error(d.message||'Could not start the game.');
       if(d.game&&d.game.name) document.getElementById('title').textContent=d.game.name;
+      if(d.realMoney===false){ document.getElementById('title').textContent=document.getElementById('title').textContent+' · DEMO (no real money)'; }
       frame.src=d.launchUrl;
       frame.onload=()=>{loading.style.display='none';};
       try{localStorage.setItem('sb_launch_'+id,JSON.stringify({at:Date.now(),url:d.launchUrl}));}catch(_){}

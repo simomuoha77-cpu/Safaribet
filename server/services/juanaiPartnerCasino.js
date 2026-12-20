@@ -130,10 +130,23 @@ async function listGames() {
 // Wakes JuanAI up (and keeps the catalogue warm) without ever blocking or failing a request.
 function warm() { if (configured()) { refreshGames().catch(e => console.warn('[juanai-casino] warm-up failed:', e.message)); refreshImages().catch(() => {}); warmArt(); } }
 
+// JuanAI's documentation does not spell out the exact shape of the catalogue answer, so accept every reasonable one:
+// [..] | {data:[..]} | {games:[..]} | {data:{games:[..]}} | {catalogue|catalog|items|results:[..]} (also nested one level).
+function extractGameList(data) {
+  const keys = ['data', 'games', 'catalogue', 'catalog', 'items', 'results'];
+  const seek = (node, depth) => {
+    if (Array.isArray(node)) return node;
+    if (!node || typeof node !== 'object' || depth > 2) return null;
+    for (const k of keys) { const r = seek(node[k], depth + 1); if (r) return r; }
+    return null;
+  };
+  return seek(data, 0) || [];
+}
+
 async function fetchGames() {
   const c = cfg();
   const data = await request('get', '/api/developer/casino/games', null, null, { retries: 2 });
-  const list = Array.isArray(data?.data) ? data.data : (Array.isArray(data) ? data : []);
+  const list = extractGameList(data);
   // Return the COMPLETE catalogue supplied by JuanAI.  Do not filter out
   // provider/demo games here: SafariBet must be able to discover every game
   // JuanAI exposes, including AS Tech games.  The launch response determines
@@ -414,4 +427,4 @@ async function launch(gameId, userId, username) {
   return response;
 }
 
-module.exports = { getArt, warmArt, ensureArt, getImages, cfg, configured, configError, warm, isTransient, listGames, state, players, balance, placeBet, betResult, cashOut, ensureWalletRegistered, launchDirect, launch };
+module.exports = { extractGameList, getArt, warmArt, ensureArt, getImages, cfg, configured, configError, warm, isTransient, listGames, state, players, balance, placeBet, betResult, cashOut, ensureWalletRegistered, launchDirect, launch };

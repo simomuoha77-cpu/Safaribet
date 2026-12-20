@@ -31,7 +31,7 @@ main{padding:54px 0 70px}.hero{padding:24px 16px;background:linear-gradient(135d
 </head>
 <body>
 <header><a class="back" href="/">←</a><div class="logo">Safari<span>Bet</span> Casino</div><div class="bal" id="balance">KES —</div></header>
-<main><section class="hero"><h1>🎰 SafariBet Casino</h1><p>Play real-money casino games.</p></section><div class="section">Casino Games</div><div id="grid" class="grid"></div><div id="message" class="msg" style="display:none"></div></main>
+<main><section class="hero"><h1>🎰 SafariBet Casino</h1><p>Play real-money casino games.</p></section><div class="section">Casino Games</div><div id="grid" class="grid"></div><div id="moreNote" style="display:none;color:#8aa597;font-size:13px;padding:12px 16px;text-align:center"></div><div id="message" class="msg" style="display:none"></div></main>
 <div id="screen" class="screen"><div class="top"><span class="close" onclick="closeGame()">←</span><div id="gameTitle" class="title"></div><div id="screenBalance" class="screenbal">KES —</div></div><div class="game"><div class="round"><div id="gameName" class="game-name">Casino</div><div id="mult" class="mult">1.00x</div><div id="stateText" class="status">Waiting for round…</div><div id="history" class="history"></div></div><div class="controls"><div class="slots"><div class="slot"><small>Bet 1</small><strong id="bet1">No active bet</strong></div><div class="slot"><small>Bet 2</small><strong id="bet2">No active bet</strong></div></div><div class="stake"><input id="stake" type="number" min="1" max="50000" step="1" value="10" inputmode="decimal"><button class="btn bet" id="betBtn" onclick="placeBet()">Place Bet</button><button class="btn cash" id="cashBtn" onclick="cashOut()" disabled>Cash Out</button></div><div id="notice" class="notice"></div></div></div></div>
 <div id="launching" style="display:none;position:fixed;inset:0;z-index:80;background:rgba(6,10,6,.96);flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center">
   <div id="launchSpin" style="width:44px;height:44px;border:4px solid rgba(0,200,83,.2);border-top-color:#00c853;border-radius:50%;animation:sbspin 0.9s linear infinite"></div>
@@ -74,9 +74,9 @@ function cardHtml(g){
     return `<div class="card" role="button" tabindex="0" data-id="${id}"><div class="art noimg"><span class="fallback"><b>${fallback}</b></span><img alt="${g.name}" src="/casino-art/${id}.png" onload="this.parentNode.classList.remove('noimg')" onerror="artRetry(this,'${id}')"></div><div class="body"><div class="name">${g.name}</div><div class="meta">Crash</div><span class="tag">REAL MONEY</span></div></div>`;
   }
   const pic=g.thumbnail||g.image||'';
-  const real=g.realMoney!==false && g.launchMode!=='demo';
+  const tag=(g.launchMode==='demo'||g.realMoney===false)?'DEMO':'PLAY';   // the game itself says on opening whether it is real money
   const cat=String(g.category||'casino').replace(/[_-]+/g,' ');
-  return `<div class="card" role="button" tabindex="0" data-id="${esc(id)}"><div class="art noimg"><span class="fallback"><b>${esc(g.name)}</b></span>${/^https?:\/\//i.test(pic)?`<img alt="${esc(g.name)}" src="${esc(pic)}" loading="lazy" onload="this.parentNode.classList.remove('noimg')" onerror="this.remove()">`:''}</div><div class="body"><div class="name">${esc(g.name)}</div><div class="meta" style="text-transform:capitalize">${esc(cat)}</div><span class="tag">${real?'REAL MONEY':'DEMO'}</span></div></div>`;
+  return `<div class="card" role="button" tabindex="0" data-id="${esc(id)}"><div class="art noimg"><span class="fallback"><b>${esc(g.name)}</b></span>${/^https?:\/\//i.test(pic)?`<img alt="${esc(g.name)}" src="${esc(pic)}" loading="lazy" onload="this.parentNode.classList.remove('noimg')" onerror="this.remove()">`:''}</div><div class="body"><div class="name">${esc(g.name)}</div><div class="meta" style="text-transform:capitalize">${esc(cat)}</div><span class="tag">${tag}</span></div></div>`;
 }
 function renderGames(){
   // Aviator and JetX paint at once, before any network request; the rest of JuanAI's catalogue is added by loadGames().
@@ -97,10 +97,13 @@ async function loadGames(attempt=0){
       if(seen.has(k)) return false; seen.add(k);
       return !/^(inactive|disabled|offline|hidden|maintenance|removed)$/i.test(String(g.status||''));
     });
+    extraGames.sort((a,b)=>(a.source==='juanai'?0:1)-(b.source==='juanai'?0:1));   // JuanAI's own games first
     renderGames();
     applyCasinoImages();
+    const note=document.getElementById('moreNote'); if(note) note.style.display='none';
   }catch(e){
     if(attempt<4) setTimeout(()=>loadGames(attempt+1),4000*(attempt+1));   // JuanAI may be waking up
+    else{ const note=document.getElementById('moreNote'); if(note){ note.textContent='More games could not be loaded right now. Reopen this page in a minute.'; note.style.display='block'; } }
   }
 }
 

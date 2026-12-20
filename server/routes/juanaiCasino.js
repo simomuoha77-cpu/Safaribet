@@ -157,10 +157,17 @@ router.get('/images', requireConfigured, async (req, res) => {
   } catch (e) { fail(res, e, 'JuanAI casino images are unavailable right now.'); }
 });
 
-router.get('/games', auth, requireConfigured, async (req, res) => {
+// PUBLIC on purpose (no login): the lobby shows the game names and pictures to everybody, including visitors who are not logged in.
+// Only display fields are returned. Playing (/launch) still needs a login. The catalogue is cached in memory, so this is cheap.
+router.get('/games', requireConfigured, async (req, res) => {
   try {
     const data = await juanai.listGames();
-    res.json({ success: true, count: data.length, data });
+    const safe = data.map(g => ({
+      gameId: g.gameId, name: g.name, category: g.category, thumbnail: g.thumbnail, image: g.image,
+      status: g.status, source: g.source, launchMode: g.launchMode, realMoney: g.realMoney
+    }));
+    res.set('Cache-Control', 'public, max-age=60');
+    res.json({ success: true, count: safe.length, data: safe });
   } catch (e) { fail(res, e, 'Casino games are unavailable right now.'); }
 });
 
