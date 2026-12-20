@@ -19,6 +19,7 @@
   },
   "plugins": {
     "LocalNotifications": {
+      "smallIcon": "ic_stat_safaribet",
       "iconColor": "#00C853"
     }
   }

@@ -34,11 +34,12 @@ export class BackendRuntime {
         const mongoose = mongooseModule.default || mongooseModule;
         assertWorkersMongooseVersion(mongoose.version);
 
-        const [appModule, notificationServiceModule] = await Promise.all([
-          import('../server/app.js'), import('../server/services/notificationService.js')
+        const [appModule, notificationServiceModule, pushServiceModule] = await Promise.all([
+          import('../server/app.js'), import('../server/services/notificationService.js'), import('../server/services/pushService.js')
         ]);
         const app = appModule.default || appModule;
         const notificationService = notificationServiceModule.default || notificationServiceModule;
+        const pushService = pushServiceModule.default || pushServiceModule;
         notificationService.setBroadcaster(async (userId, notification) => {
           if (!this.env.NOTIFICATION_HUB) throw new Error('NOTIFICATION_HUB binding is not configured');
           const hubId = this.env.NOTIFICATION_HUB.idFromName(String(userId));
@@ -47,7 +48,7 @@ export class BackendRuntime {
 
         const server = createServer(app);
         server.listen(8787);
-        return { handler: httpServerHandler(server), mongoose, app };
+        return { handler: httpServerHandler(server), mongoose, app, pushService };
       })().catch(error => {
         this.runtimePromise = null;
         throw error;
@@ -106,7 +107,29 @@ export class BackendRuntime {
   // job: 'live' (poll the live feed) | 'settle' (track results + settle bets) | 'all' (both; tests). The Cron Trigger starts 'live' and
   // 'settle' as TWO separate requests: Workers on the free plan allow only 50 outgoing requests per invocation, and the live poll's
   // catalogue crawl used them all up, so the settlement lookups that came after it failed ("Too many subrequests"). Each job now has its own.
+  // Delivers queued Android push notifications (server/services/pushService.js). Runs as its own invocation so its outgoing
+  // requests (one per device) never use up the budget that live polling and settlement need.
+  async pushTick() {
+    this.running = this.running || {};
+    if (this.running.push) return { skipped: true, job: 'push' };
+    const lock = {};
+    this.running.push = lock;
+    try {
+      const runtime = await this.initialize();
+      const stats = await runtime.pushService.drainOutbox();
+      await runtime.pushService.flush();
+      if (stats.jobs || stats.skipped !== 'not_configured') globalThis.__sbPush = Object.assign({ at: new Date().toISOString() }, stats);
+      return stats;
+    } catch (e) {
+      console.error('[cron] push failed:', e && e.message);
+      return { error: e && e.message };
+    } finally {
+      if (this.running.push === lock) delete this.running.push;
+    }
+  }
+
   async cronTick(job = 'all') {
+    if (job === 'push') return this.pushTick();
     const wantLive = job !== 'settle', wantSettle = job !== 'live';
     this.running = this.running || {};
     if (this.running[job]) return { skipped: true, job };
@@ -167,6 +190,8 @@ export class BackendRuntime {
         try { await settleJackpots(); } catch (e) { out.errors.push('jackpots: ' + e.message); }
         try { if (engine.repairNegativeBalances) await engine.repairNegativeBalances(); } catch (e) { out.errors.push('repair: ' + e.message); }
       }
+      // pushes started by notify() during this tick are sent from this same request: wait for them (bounded by their own timeouts)
+      try { if (runtime.pushService) await runtime.pushService.flush(); } catch (_) {}
     } catch (e) {
       out.errors.push(e && e.message);
     } finally {
@@ -201,7 +226,7 @@ export class BackendRuntime {
     await this.ensureConnected(runtime);
     if (new URL(request.url).pathname === '/__cron/tick') {
       const job = new URL(request.url).searchParams.get('job');
-      return Response.json(await this.cronTick(job === 'live' || job === 'settle' ? job : 'all'), { headers: { 'cache-control': 'no-store' } });
+      return Response.json(await this.cronTick(job === 'live' || job === 'settle' || job === 'push' ? job : 'all'), { headers: { 'cache-control': 'no-store' } });
     }
     return await runtime.handler.fetch(request);
   }

@@ -175,6 +175,7 @@ app.use('/api/jackpot',      require('./routes/jackpot'));
 app.use('/api/favorites',    require('./routes/favorites'));
 app.use('/api/loyalty',      require('./routes/loyalty'));
 app.use('/api/notifications',notificationsRoutes);
+app.use('/api/push',         require('./routes/push'));   // Android push (FCM) device registration
 app.use('/api/account',      accountRoutes);
 app.use('/api/referral',     referralRoutes);
 app.use('/api/settings',     settingsRoutes);

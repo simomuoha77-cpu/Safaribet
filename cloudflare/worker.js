@@ -109,7 +109,11 @@ export default {
     const backendId = env.BACKEND_RUNTIME.idFromName('safaribet-primary');
     // Two separate requests = two invocations, each with its OWN limit of outgoing requests (50 on the free plan): the live poll
     // can no longer use them all up before the settlement lookups run.
-    for (const job of ['settle', 'live']) {
+    // A third invocation delivers queued Android push notifications (own subrequest budget, so pushes can never starve
+    // settlement). It is only started when the FCM secret exists: without it nothing changes.
+    const jobs = ['settle', 'live'];
+    if (env.FCM_SERVICE_ACCOUNT_JSON) jobs.push('push');
+    for (const job of jobs) {
       ctx.waitUntil(
         env.BACKEND_RUNTIME.get(backendId).fetch(new Request('https://internal/__cron/tick?job=' + job, { method: 'POST' }))
           .then(r => r.text()).then(t => console.log('[cron] ' + job + ':', t)).catch(e => console.error('[cron] ' + job + ' failed:', e && e.message))

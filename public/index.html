@@ -1312,16 +1312,24 @@ async function appNotify(items){
     const LN = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
     if (!LN || !items || !items.length) return;
     let seen = []; try { seen = JSON.parse(localStorage.getItem('sb_notified') || '[]'); } catch(e){}
-    const fresh = items.filter(n => !n.read && seen.indexOf(n._id) < 0);
+    const P = window.SBPush;   // Android push (js/push.js). Absent in browsers / old apps: then every item is simply shown, as before.
+    const unseen = items.filter(n => !n.read && seen.indexOf(n._id) < 0);
+    // Push already delivered these (or is about to): do not show a second, local copy. 'wait' = look again on the next poll.
+    const decision = n => (P && P.localDecision) ? P.localDecision(n) : 'show';
+    const fresh = unseen.filter(n => decision(n) !== 'wait');
     if (!fresh.length) return;
     const first = !seen.length && !localStorage.getItem('sb_notified');   // first ever run: mark as seen, do not flood old ones
     const all = seen.concat(fresh.map(n => n._id)).slice(-100);
     localStorage.setItem('sb_notified', JSON.stringify(all));
     if (first) return;
+    const toShow = fresh.filter(n => decision(n) === 'show');
+    if (!toShow.length) return;
     const perm = await LN.checkPermissions();
     if (perm.display !== 'granted') return;
-    await LN.schedule({ notifications: fresh.slice(0, 5).map((n, i) => ({
-      id: Math.floor(Date.now() % 1000000000) + i, title: n.title || 'SafariBet', body: n.message || '' })) });
+    await LN.schedule({ notifications: toShow.slice(0, 5).map((n, i) => ({
+      id: (P && P.localId) ? P.localId(n._id) : Math.floor(Date.now() % 1000000000) + i,   // same notification = same id: replaced, never duplicated
+      title: n.title || 'SafariBet', body: n.message || '', channelId: 'safaribet_alerts', smallIcon: 'ic_stat_safaribet',
+      extra: { url: /^(bet_|cashout)/.test(n.type || '') ? '/my-bets' : '/account', notificationId: n._id } })) });
   }catch(e){}
 }
 async function loadNotifications(){
@@ -2800,6 +2808,7 @@ function pickMatchFromSearch(matchId, sport) {
 })();
 
 function logout(){
+  try { if (window.SBPush) window.SBPush.unregister(); } catch (e) {}   // Android app: stop push notifications for this phone (reads its token before login is cleared)
   localStorage.removeItem('token'); localStorage.removeItem('user'); SB.reload();
 }
 

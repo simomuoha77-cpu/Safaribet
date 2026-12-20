@@ -1035,10 +1035,13 @@ router.post('/notify', async (req, res) => {
         try { wsBroadcast(doc.userId.toString(), doc); } catch (_) {}
       }
     }
+    // Android push for the same announcement (queued; the every-minute cron delivers it).
+    let pushQueued = 0;
+    try { pushQueued = ((await require('../services/pushService').pushNotifications(inserted)) || {}).queued || 0; } catch (_) {}
 
     store.notifications.unshift({ title, message, target, sent: users.length, createdAt: new Date() });
     audit('BROADCAST', { title, sent: users.length });
-    res.json({ success:true, sent: users.length });
+    res.json({ success:true, sent: users.length, pushQueued });
   } catch(e) { return safeError(res, e, 'admin'); }
 });
 

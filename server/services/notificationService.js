@@ -43,6 +43,10 @@ async function notify(userId, type, data = {}) {
     try { Promise.resolve(wsBroadcast(userId.toString(), notification)).catch(() => {}); } catch (_) {}
   }
 
+  // Android push (Firebase Cloud Messaging). It runs AFTER the notification is saved and published, never throws, and
+  // does nothing at all when FCM is not configured, so the bell / history / WebSocket behave exactly as before.
+  try { await require('./pushService').pushNotification(notification); } catch (_) {}
+
   return notification;
 }
 

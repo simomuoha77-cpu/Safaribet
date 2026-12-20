@@ -556,3 +556,32 @@ test('homepage has one market-count poller instead of duplicate legacy POST poll
   assert.match(odds, /const MC_RETRY_MS = 60 \* 1000/);
   assert.match(odds, /Date\.now\(\) - \(mcTried\.get\(x\.id\) \|\| 0\) >= MC_RETRY_MS/);
 });
+
+test('with the FCM secret the cron also starts a third, separate "push" invocation; without it nothing changes', async () => {
+  const run = async (extra) => {
+    const calls = [];
+    const e = Object.assign({ BACKEND_RUNTIME: { idFromName: n => n, get: () => ({ fetch: async req => { calls.push(new URL(req.url).searchParams.get('job')); return new Response('{}'); } }) } }, extra);
+    const pending = [];
+    await worker.scheduled({}, e, { waitUntil: p => pending.push(p) });
+    await Promise.all(pending);
+    return calls.sort();
+  };
+  assert.deepEqual(await run({}), ['live', 'settle']);
+  assert.deepEqual(await run({ FCM_SERVICE_ACCOUNT_JSON: '{}' }), ['live', 'push', 'settle']);
+});
+
+test('cron "push" job drains the push outbox and never runs live polling or settlement', async () => {
+  const { BackendRuntime } = await import('./backend-runtime.js');
+  const calls = { live: 0, settle: 0, drain: 0, flush: 0 };
+  const rt = new BackendRuntime({}, { MONGO_URI: 'x' });
+  rt.initialize = async () => ({
+    app: { locals: { engine: { updateLive: async () => { calls.live++; }, runSettlement: async () => { calls.settle++; }, settleJackpots: async () => {} } } },
+    pushService: { drainOutbox: async () => { calls.drain++; return { jobs: 2, sent: 2 }; }, flush: async () => { calls.flush++; } }
+  });
+  const out = await rt.cronTick('push');
+  assert.equal(out.sent, 2);
+  assert.deepEqual(calls, { live: 0, settle: 0, drain: 1, flush: 1 });
+  // a settlement tick waits for pushes that notify() started during it
+  await rt.cronTick('settle');
+  assert.equal(calls.flush, 2);
+});

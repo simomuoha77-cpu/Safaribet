@@ -1,6 +1,12 @@
 name: Build Android APK
 
 # Run it by hand: GitHub -> Actions -> "Build Android APK" -> Run workflow. The signed APK appears under "Artifacts".
+# It builds the branch you pick in the "Use workflow from" box (e.g. feature/android-fcm-push), not a fixed branch.
+#
+# Push notifications need the Firebase app config as a repository secret (never committed to Git):
+#   GOOGLE_SERVICES_JSON          the contents of google-services.json (Firebase console -> Project settings -> Your apps -> Android)
+#   GOOGLE_SERVICES_JSON_BASE64   (alternative) the same file base64-encoded
+# The Android app package must be exactly top.safaribet.app.
 on:
   workflow_dispatch:
     inputs:
@@ -8,6 +14,11 @@ on:
         description: "Version shown to users (e.g. 1.0.0)"
         required: true
         default: "1.0.0"
+      require_firebase:
+        description: "Fail the build when the Firebase secret is missing (turn off only to build an app WITHOUT push notifications)"
+        type: boolean
+        required: true
+        default: true
 
 permissions:
   contents: read
@@ -22,13 +33,24 @@ jobs:
       KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      GS_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+      GS_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+      REQUIRE_FIREBASE: ${{ inputs.require_firebase }}
     defaults:
       run:
         working-directory: android-app
     steps:
+      # No fixed "ref": GitHub checks out the branch that was selected when the workflow was started.
       - uses: actions/checkout@v4
-        with:
-          ref: cloudflare-migration
+
+      - name: Show which branch is being built
+        working-directory: .
+        run: |
+          echo "Building ${GITHUB_REF_NAME} @ $(git rev-parse --short HEAD)"
+          {
+            echo "### Build source"
+            echo "Branch: \`${GITHUB_REF_NAME}\`  |  Commit: \`$(git rev-parse --short HEAD)\`  |  Version: ${VERSION_NAME} (code ${VERSION_CODE})"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-node@v4
         with:
@@ -54,6 +76,29 @@ jobs:
 
       - name: Create Android project
         run: npx cap add android
+
+      - name: Add Firebase configuration (google-services.json from the secret)
+        run: |
+          DEST=android/app/google-services.json
+          if [ -n "$GS_JSON" ]; then
+            printf '%s' "$GS_JSON" > "$DEST"
+          elif [ -n "$GS_B64" ]; then
+            printf '%s' "$GS_B64" | base64 -d > "$DEST"
+          else
+            if [ "$REQUIRE_FIREBASE" = "true" ]; then
+              echo "::error::Firebase secret missing. Add the repository secret GOOGLE_SERVICES_JSON (contents of google-services.json for package top.safaribet.app), or run the workflow with require_firebase turned off to build without push notifications."
+              exit 1
+            fi
+            echo "::warning::No Firebase secret: building WITHOUT push notifications."
+            echo "NO_FIREBASE=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          node -e "
+            const j = JSON.parse(require('fs').readFileSync('$DEST', 'utf8'));
+            const ok = (j.client || []).some(c => c.client_info && c.client_info.android_client_info && c.client_info.android_client_info.package_name === 'top.safaribet.app');
+            if (!ok) { console.error('google-services.json has no Android client for the package top.safaribet.app'); process.exit(1); }
+            console.log('google-services.json OK for top.safaribet.app (Firebase project ' + j.project_info.project_id + ')');
+          "
 
       - name: Create launch-screen images (SafariBet icon)
         run: |
@@ -115,6 +160,19 @@ jobs:
           "$BT/apksigner" sign --ks "$RUNNER_TEMP/sign/release.keystore" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" --ks-key-alias "$KS_ALIAS" \
             --out "$RUNNER_TEMP/out/SafariBet-$VERSION_NAME.apk" "$RUNNER_TEMP/out/aligned.apk"
           "$BT/apksigner" verify --print-certs "$RUNNER_TEMP/out/SafariBet-$VERSION_NAME.apk"
+
+      - name: Verify the signed APK (package id, notification permission, Firebase)
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          APK="$RUNNER_TEMP/out/SafariBet-$VERSION_NAME.apk"
+          "$BT/aapt2" dump badging "$APK" > "$RUNNER_TEMP/badging.txt"
+          grep -q "package: name='top.safaribet.app'" "$RUNNER_TEMP/badging.txt" || { echo "::error::Package id is not top.safaribet.app"; exit 1; }
+          grep -q "android.permission.POST_NOTIFICATIONS" "$RUNNER_TEMP/badging.txt" || { echo "::error::POST_NOTIFICATIONS permission missing"; exit 1; }
+          if [ "${NO_FIREBASE:-0}" != "1" ]; then
+            "$BT/aapt2" dump resources "$APK" | grep -q "string/google_app_id" || { echo "::error::Firebase configuration is not inside the APK"; exit 1; }
+            echo "Firebase configuration is inside the APK."
+          fi
+          grep -E "^package:|sdkVersion|targetSdkVersion" "$RUNNER_TEMP/badging.txt"
 
       - name: Show signing fingerprint (needed so links open in the app)
         run: |
