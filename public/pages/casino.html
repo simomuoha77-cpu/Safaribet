@@ -71,12 +71,13 @@ function cardHtml(g){
   const id=g.gameId;
   if(id==='aviator'||id==='jetx'){
     const fallback=esc(g.name);   // the real JuanAI picture replaces this as soon as it loads (never an emoji)
-    return `<div class="card" role="button" tabindex="0" data-id="${id}"><div class="art noimg"><span class="fallback"><b>${fallback}</b></span><img alt="${g.name}" src="/casino-art/${id}.png" onload="this.parentNode.classList.remove('noimg')" onerror="artRetry(this,'${id}')"></div><div class="body"><div class="name">${g.name}</div><div class="meta">Crash</div><span class="tag">REAL MONEY</span></div></div>`;
+    return `<div class="card" role="button" tabindex="0" data-id="${id}"><div class="art noimg"><span class="fallback"><b>${fallback}</b></span><img alt="${g.name}" src="/game-icons/${id}.svg" onload="this.parentNode.classList.remove('noimg')" onerror="artRetry(this,'${id}')"></div><div class="body"><div class="name">${g.name}</div><div class="meta">Crash</div><span class="tag">REAL MONEY</span></div></div>`;
   }
-  const pic=g.thumbnail||g.image||'';
+  const pic='/game-icons/'+encodeURIComponent(String(id).toLowerCase())+'.svg';   // shipped with the site
+  const remote=g.thumbnail||g.image||'';
   const tag=(g.launchMode==='demo'||g.realMoney===false)?'DEMO':'PLAY';   // the game itself says on opening whether it is real money
   const cat=String(g.category||'casino').replace(/[_-]+/g,' ');
-  return `<div class="card" role="button" tabindex="0" data-id="${esc(id)}"><div class="art noimg"><span class="fallback"><b>${esc(g.name)}</b></span>${/^https?:\/\//i.test(pic)?`<img alt="${esc(g.name)}" src="${esc(pic)}" loading="lazy" onload="this.parentNode.classList.remove('noimg')" onerror="this.remove()">`:''}</div><div class="body"><div class="name">${esc(g.name)}</div><div class="meta" style="text-transform:capitalize">${esc(cat)}</div><span class="tag">${tag}</span></div></div>`;
+  return `<div class="card" role="button" tabindex="0" data-id="${esc(id)}"><div class="art noimg"><span class="fallback"><b>${esc(g.name)}</b></span><img alt="${esc(g.name)}" src="${esc(pic)}" data-remote="${/^https:\/\//i.test(remote)?esc(remote):''}" loading="lazy" onload="this.parentNode.classList.remove('noimg')" onerror="if(this.dataset.remote){this.src=this.dataset.remote;this.dataset.remote=''}else this.remove()"></div><div class="body"><div class="name">${esc(g.name)}</div><div class="meta" style="text-transform:capitalize">${esc(cat)}</div><span class="tag">${tag}</span></div></div>`;
 }
 function renderGames(){
   // Aviator and JetX paint at once, before any network request; the rest of JuanAI's catalogue is added by loadGames().
