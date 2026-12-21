@@ -143,8 +143,28 @@ function extractGameList(data) {
   return seek(data, 0) || [];
 }
 
+// The catalogue for the normal JUANAI_API_KEY (the key Aviator/JetX already use). Needs no casino key/secret pair.
+async function fetchLegacyGames() {
+  const c = cfg();
+  const r = await axios({ method: 'get', url: c.base + '/api/casino/games', timeout: 20000, validateStatus: () => true,
+    headers: { Accept: 'application/json', 'x-api-key': c.legacyKey } });
+  const abs = u => (u && String(u).startsWith('/') ? c.base + u : u || null);
+  const games = (r.status === 200 ? extractGameList(r.data) : []).map(g => ({
+    gameId: String(g.id || '').trim(), name: String(g.name || g.id), category: String(g.category || 'casino'),
+    thumbnail: abs(g.thumbnail || g.image), image: abs(g.image || g.thumbnail), gameUrl: g.gameUrl || null,
+    status: g.status || 'active', rtp: null, providerCode: 'juanai', source: 'juanai',
+    launchMode: 'real-money', realMoney: true, legacy: true
+  })).filter(g => g.gameId && /^\/casino\/[a-z0-9./-]+$/.test(String(g.gameUrl)));
+  if (!games.length) throw Object.assign(new Error(`JuanAI returned no games (HTTP ${r.status})`), { status: r.status });
+  return games;
+}
+
 async function fetchGames() {
   const c = cfg();
+  if (c.base && c.legacyKey) {
+    try { return await fetchLegacyGames(); }
+    catch (e) { if (!configured()) throw e; console.warn('[juanai-casino] key catalogue failed:', e.message); }
+  }
   const data = await request('get', '/api/developer/casino/games', null, null, { retries: 2 });
   const list = extractGameList(data);
   // Return the COMPLETE catalogue supplied by JuanAI.  Do not filter out
@@ -352,10 +372,10 @@ async function cashOut(betId, userId) {
 }
 
 
-async function launchDirect(gameId, userId, username) {
+async function launchDirect(gameId, userId, username, gamePath) {
   const c = cfg();
   const id = String(gameId || '').trim().toLowerCase();
-  if (!['aviator', 'jetx'].includes(id)) {
+  if (!gamePath && !['aviator', 'jetx'].includes(id)) {
     throw Object.assign(new Error('Casino game is not available.'), { status: 400, code: 'UNSUPPORTED_GAME' });
   }
   if (!c.legacyKey) {
@@ -364,6 +384,8 @@ async function launchDirect(gameId, userId, username) {
   if (!c.base) {
     throw Object.assign(new Error('JUANAI_URL is not configured.'), { status: 503, code: 'NOT_CONFIGURED' });
   }
+
+  const path = gamePath || `/casino/${id}.html`;
 
   // FASTEST PATH: if SafariBet holds the shared JUANAI_USER_TOKEN_SECRET, sign the player's token
   // right here (same format JuanAI's /api/casino/session issues) - no call to JuanAI, so the
@@ -376,7 +398,7 @@ async function launchDirect(gameId, userId, username) {
     return {
       success: true, mode: 'real-money', realMoney: true, currency: 'KES', gameId: id,
       username: String(username || userId), balance: null,
-      launchUrl: `${c.base}/casino/${id}.html?key=${encodeURIComponent(c.legacyKey)}&utoken=${encodeURIComponent(utoken)}`
+      launchUrl: `${c.base}${path}?key=${encodeURIComponent(c.legacyKey)}&utoken=${encodeURIComponent(utoken)}`
     };
   }
 
@@ -402,7 +424,6 @@ async function launchDirect(gameId, userId, username) {
     throw e;
   }
 
-  const path = `/casino/${id}.html`;
   const launchUrl = `${c.base}${path}?key=${encodeURIComponent(c.legacyKey)}&utoken=${encodeURIComponent(r.data.utoken)}`;
   return {
     success: true,

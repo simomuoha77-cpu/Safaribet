@@ -41,11 +41,14 @@ const isBuiltIn = id => BUILT_IN.includes(String(id || '').toLowerCase());
 // the server call JuanAI with an invented id or path.
 async function launchCatalogueGame(req, res, gameId) {
   if (!GAME_ID_RE.test(gameId)) return res.status(400).json({ success: false, message: 'This casino game is not available.' });
-  if (!juanai.configured()) return res.status(503).json({ success: false, message: 'Casino is not available right now. Please try again later.' });
   const list = await juanai.listGames();                               // a JuanAI outage is handled by fail() (503 "starting up")
   const game = (list || []).find(g => String(g.gameId).toLowerCase() === gameId.toLowerCase());
   if (!game || HIDDEN_STATUS.test(String(game.status || ''))) return res.status(404).json({ success: false, message: 'This casino game is not available.' });
 
+  if (game.legacy) {                                                  // listed by JUANAI_API_KEY: same launch as Aviator/JetX
+    const data = await juanai.launchDirect(game.gameId, req.user._id, req.user.username || req.user.name || String(req.user._id), game.gameUrl);
+    return res.json({ ...data, gameId: game.gameId, game: { gameId: game.gameId, id: game.gameId, name: game.name, category: game.category, launchMode: 'real-money', realMoney: true } });
+  }
   const r = await juanai.launch(game.gameId, req.user._id, req.user.username || req.user.name || String(req.user._id));
   const d = (r && r.data && typeof r.data === 'object') ? r.data : (r || {});
   let url = d.launchUrl || d.url || d.gameUrl || d.link || r?.launchUrl || r?.url || r?.gameUrl || game.gameUrl || '';
@@ -161,7 +164,8 @@ router.get('/images', requireConfigured, async (req, res) => {
 // Only display fields are returned. Playing (/launch) still needs a login. The catalogue is cached in memory, so this is cheap.
 router.get('/games', async (req, res) => {
   // Setup help for the owner: says WHICH setting is missing (the name only, never a value) or what JuanAI answered.
-  const missing = juanai.configError ? juanai.configError() : null;
+  const c = juanai.cfg();
+  const missing = (c.base && c.legacyKey) || !juanai.configError ? null : juanai.configError();
   if (missing) return res.status(503).json({ success: false, message: 'Casino is not available right now. Please try again later.', setup: missing });
   try {
     const data = await juanai.listGames();

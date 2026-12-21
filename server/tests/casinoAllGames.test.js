@@ -14,7 +14,7 @@ const CATALOGUE = [
 ];
 state.list = CATALOGUE;
 const juanaiStub = {
-  configError: () => (state.configured ? null : 'JUANAI_CASINO_API_SECRET is not configured'), configured: () => state.configured, cfg: () => ({ base: 'https://juan.example', legacyKey: 'k' }), isTransient: e => !!(e && e.transient),
+  configError: () => (state.configured ? null : 'JUANAI_CASINO_API_SECRET is not configured'), configured: () => state.configured, cfg: () => ({ base: 'https://juan.example', legacyKey: state.configured ? 'k' : '' }), isTransient: e => !!(e && e.transient),
   listGames: async () => { if (state.listError) throw state.listError; return state.list; },
   launch: async (...a) => { calls.launch.push(a); if (state.launchError) throw state.launchError; return state.launchResult; },
   launchDirect: async (id) => { calls.direct.push(id); return { success: true, launchUrl: 'https://juan.example/casino/' + id + '.html?utoken=x', balance: 10 }; },
