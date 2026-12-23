@@ -50,7 +50,19 @@
     }
     return false;
   }
+  async function startFree(){   // FREE PLAY: practice credits, no login and no real money
+    loading.style.display='flex';loading.classList.remove('hasErr');err.style.display='none';
+    try{
+      const r=await fetch('/api/casino/juanai/free-launch/'+encodeURIComponent(id.slice(5)),{cache:'no-store'});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok||!d.launchUrl) throw new Error(d.message||'Could not start the game.');
+      document.getElementById('title').textContent=d.name+' · FREE PLAY (no real money)';
+      frame.src=d.launchUrl; frame.onload=()=>{loading.style.display='none';};
+      setTimeout(()=>{loading.style.display='none';},4000);
+    }catch(e){ errText.textContent=e.message; loading.classList.add('hasErr');err.style.display='block'; }
+  }
   async function start(){
+    if(id.indexOf('free-')===0) return startFree();
     if(!token){location.href='/login';return;}
     loading.style.display='flex';loading.classList.remove('hasErr');err.style.display='none';
     try{

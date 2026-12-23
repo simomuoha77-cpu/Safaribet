@@ -372,6 +372,34 @@ async function cashOut(betId, userId) {
 }
 
 
+// "Original UI" games: they run on play credits in the player's browser, so SafariBet lists them as FREE PLAY only.
+const STATIC_FREE = [
+  { id: 'blackjack-original', name: 'Blackjack - Original UI', icon: 'blackjack', path: '/casino/originals/sploaded/blackjack/' },
+  { id: 'plinko-original', name: 'Plinko - Original UI', icon: 'plinko', path: '/casino/originals/sploaded/plinko/' },
+  { id: 'roulette-original', name: 'Roulette - Original UI', icon: 'roulette', path: '/casino/originals/sploaded/roulette/' },
+  { id: 'pixi-slot', name: 'Fruit Slot - Original UI', icon: 'slots', path: '/casino/originals/pixislot/' }
+];
+let freeCache = { at: 0, list: null };
+async function freeGames() {
+  if (freeCache.list && Date.now() - freeCache.at < 10 * 60 * 1000) return freeCache.list;
+  const c = cfg();
+  let manifest = [];
+  try {
+    const r = await axios({ method: 'get', url: c.base + '/casino/originals/manifest.json', timeout: 15000, validateStatus: () => true });
+    if (r.status === 200 && Array.isArray(r.data)) manifest = r.data;
+  } catch (e) { /* the four built-in entries still list */ }
+  const list = manifest.map(g => ({ id: String(g.game_id || '').toLowerCase(), name: String(g.display_name || g.game_id), icon: String(g.thumbnail || '').split('/').pop().replace(/\.svg$/, ''), path: String(g.launch_path || '') }))
+    .concat(STATIC_FREE)
+    .filter(g => /^[a-z0-9-]{1,40}$/.test(g.id) && /^\/casino\/[A-Za-z0-9._\/-]+(#[\/A-Za-z0-9._-]*)?$/.test(g.path))
+    .map(g => ({ gameId: 'free-' + g.id, name: g.name, icon: /^[a-z0-9-]+$/.test(g.icon) ? g.icon : 'slots', path: g.path }));
+  if (list.length) freeCache = { at: Date.now(), list };
+  return list;
+}
+async function freeLaunchUrl(id) {
+  const g = (await freeGames()).find(x => x.gameId === 'free-' + String(id).toLowerCase());
+  return g ? { name: g.name, launchUrl: cfg().base + g.path } : null;
+}
+
 async function launchDirect(gameId, userId, username, gamePath) {
   const c = cfg();
   const id = String(gameId || '').trim().toLowerCase();
@@ -448,4 +476,4 @@ async function launch(gameId, userId, username) {
   return response;
 }
 
-module.exports = { extractGameList, getArt, warmArt, ensureArt, getImages, cfg, configured, configError, warm, isTransient, listGames, state, players, balance, placeBet, betResult, cashOut, ensureWalletRegistered, launchDirect, launch };
+module.exports = { freeGames, freeLaunchUrl, extractGameList, getArt, warmArt, ensureArt, getImages, cfg, configured, configError, warm, isTransient, listGames, state, players, balance, placeBet, betResult, cashOut, ensureWalletRegistered, launchDirect, launch };

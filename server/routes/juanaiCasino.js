@@ -162,6 +162,19 @@ router.get('/images', requireConfigured, async (req, res) => {
 
 // PUBLIC on purpose (no login): the lobby shows the game names and pictures to everybody, including visitors who are not logged in.
 // Only display fields are returned. Playing (/launch) still needs a login. The catalogue is cached in memory, so this is cheap.
+// FREE PLAY: the original-UI games. No wallet, no key, no real money; the page labels them clearly.
+router.get('/free', async (req, res) => {
+  try { res.set('Cache-Control', 'no-store'); res.json({ success: true, data: (await juanai.freeGames()).map(({ gameId, name, icon }) => ({ gameId, name, icon })) }); }
+  catch (e) { res.status(502).json({ success: false, message: 'Free games are unavailable right now.' }); }
+});
+router.get('/free-launch/:id', async (req, res) => {
+  try {
+    const g = await juanai.freeLaunchUrl(req.params.id);
+    if (!g) return res.status(404).json({ success: false, message: 'Game not found.' });
+    res.set('Cache-Control', 'no-store'); res.json({ success: true, ...g, realMoney: false });
+  } catch (e) { res.status(502).json({ success: false, message: 'Free games are unavailable right now.' }); }
+});
+
 router.get('/games', async (req, res) => {
   // Setup help for the owner: says WHICH setting is missing (the name only, never a value) or what JuanAI answered.
   const c = juanai.cfg();
