@@ -205,3 +205,45 @@ function status() {
   return Object.assign({ queued: QUEUE.length, cached: MEM.size, working: active > 0 }, STATS, { feed });
 }
 module.exports = { warm, all, lookup, norm, pick, pickWiki, titleOk, variants, status, _MEM: MEM };
+
+// sofa-lookup: ask SofaBets for badges by team name. Wikipedia stays as the backup.
+const SOFA_URL = 'https://sofabets.com/team-logos?names=';
+const sofaAsked = new Map(), sofaQueue = new Set();
+let sofaTimer = null;
+async function sofaLogos(names) {
+  const now = Date.now();
+  const want = [...new Set((names || []).map(n => String(n || '').trim()).filter(n => n && !n.includes('|')))]
+    .filter(n => !(now - sofaAsked.get(n) < 10 * 60e3)).slice(0, 60);
+  if (!want.length) return;
+  if (sofaAsked.size > 30000) sofaAsked.clear();
+  want.forEach(n => sofaAsked.set(n, now));
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 3000);
+  try {
+    const r = await fetch(SOFA_URL + encodeURIComponent(want.join('|')), { signal: ctl.signal, headers: { 'Accept': 'application/json' } });
+    if (!r.ok) return;
+    const logos = (await r.json()).logos || {};
+    const saves = [];
+    for (const n of want) {
+      const url = safeUrl(logos[n]), key = norm(n);
+      if (!url || !key) continue;
+      const old = MEM.get(key);
+      MEM.set(key, { url, missing: false, at: now });
+      sofaAsked.set(n, now + 24 * 3600e3);
+      if (!old || old.url !== url) saves.push(Promise.resolve(TeamLogo.updateOne({ key }, { $set: { key, name: n, url, missing: false, checkedAt: new Date() } }, { upsert: true })).catch(() => {}));
+    }
+    await Promise.all(saves);
+  } catch (e) { /* SofaBets unreachable: the old sources still work */ } finally { clearTimeout(timer); }
+}
+async function sofaDrain() {
+  sofaTimer = null;
+  const batch = [...sofaQueue].slice(0, 60);
+  batch.forEach(n => sofaQueue.delete(n));
+  await sofaLogos(batch);
+  if (sofaQueue.size && !sofaTimer) sofaTimer = setTimeout(sofaDrain, 3000);
+}
+module.exports.lookup = async function (names) { await sofaLogos(names); return lookup(names); };
+module.exports.warm = function (names) {
+  warm(names);
+  for (const n of names || []) if (n && sofaQueue.size < 4000) sofaQueue.add(n);
+  if (sofaQueue.size && !sofaTimer) sofaTimer = setTimeout(sofaDrain, 1500);
+};
