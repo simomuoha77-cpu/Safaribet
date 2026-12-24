@@ -213,14 +213,14 @@ let sofaTimer = null;
 async function sofaLogos(names) {
   const now = Date.now();
   const want = [...new Set((names || []).map(n => String(n || '').trim()).filter(n => n && !n.includes('|')))]
-    .filter(n => !(now - sofaAsked.get(n) < 10 * 60e3)).slice(0, 60);
+    .filter(n => !(now - sofaAsked.get(n) < 60e3)).slice(0, 60);
   if (!want.length) return;
   if (sofaAsked.size > 30000) sofaAsked.clear();
   want.forEach(n => sofaAsked.set(n, now));
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 3000);
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
   try {
     const r = await fetch(SOFA_URL + encodeURIComponent(want.join('|')), { signal: ctl.signal, headers: { 'Accept': 'application/json' } });
-    if (!r.ok) return;
+    if (!r.ok) throw new Error("sofa");
     const logos = (await r.json()).logos || {};
     const saves = [];
     for (const n of want) {
@@ -232,7 +232,7 @@ async function sofaLogos(names) {
       if (!old || old.url !== url) saves.push(Promise.resolve(TeamLogo.updateOne({ key }, { $set: { key, name: n, url, missing: false, checkedAt: new Date() } }, { upsert: true })).catch(() => {}));
     }
     await Promise.all(saves);
-  } catch (e) { /* SofaBets unreachable: the old sources still work */ } finally { clearTimeout(timer); }
+  } catch (e) { want.forEach(n => sofaAsked.delete(n)); } finally { clearTimeout(timer); }
 }
 async function sofaDrain() {
   sofaTimer = null;
