@@ -4206,7 +4206,9 @@ function showT(msg,type=''){
     var best=src.filter(function(m){
       if(!m||!m.matchId||seen[m.matchId]||m.status==='live')return false;
       var t=new Date(m.commenceTime).getTime(); if(!(t>now&&t<now+7*864e5))return false;
-      return seen[m.matchId]=true;
+      var k=[m.homeTeam,m.awayTeam].map(function(n){return String(n||'').toLowerCase().replace(/\b(afc|fc|cf)\b/g,'').replace(/[^a-z0-9]/g,'');}).join('|')+'|'+new Date(t).toDateString(); /* sb-one-each */
+      if(seen[k])return false;
+      return seen[k]=seen[m.matchId]=true;
     }).sort(function(a,b){return big(b)-big(a)||rank(a)-rank(b)||new Date(a.commenceTime)-new Date(b.commenceTime);}).slice(0,12);
     if(!window.renderMatch)return;
     var html=best.map(function(m){try{return renderMatch(m);}catch(e){return '';}}).join('');
