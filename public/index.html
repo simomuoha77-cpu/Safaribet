@@ -4189,14 +4189,34 @@ function showT(msg,type=''){
     col.appendChild(el('div','margin-top:6px;font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis',copy.textContent.trim()));
     return col;
   }
+  // sb-top-v2: most popular upcoming games first
+  var pool=document.getElementById('topPool')||document.body.appendChild(el('div','display:none'));
+  pool.id='topPool';
+  var extra=[], poolKey='';
+  var RANK=[/champions league/i,/^(english |england\W+)?premier league$/i,/la ?liga(?! ?2)/i,/^(italy\W+)?serie a$/i,/^(germany\W+)?bundesliga$/i,/ligue 1/i,/europa league|world cup|afcon|africa cup/i,/fkf|kenya/i];
+  function rank(m){var l=String(m.league||'').trim();for(var i=0;i<RANK.length;i++)if(RANK[i].test(l))return i;
+    try{if(window.isPopularMatch&&isPopularMatch(m))return RANK.length;}catch(e){}return RANK.length+1;}
+  function fill(){
+    var seen={}, now=Date.now();
+    var src=[].concat(window.featuredMatches||[],window.allMatches||[],(window.footballTabCache&&footballTabCache.data)||[],extra);
+    var best=src.filter(function(m){
+      if(!m||!m.matchId||seen[m.matchId]||m.status==='live')return false;
+      var t=new Date(m.commenceTime).getTime(); if(!(t>now&&t<now+7*864e5))return false;
+      return seen[m.matchId]=true;
+    }).sort(function(a,b){return rank(a)-rank(b)||new Date(a.commenceTime)-new Date(b.commenceTime);}).slice(0,12);
+    if(!window.renderMatch)return;
+    var html=best.map(function(m){try{return renderMatch(m);}catch(e){return '';}}).join('');
+    if(html!==poolKey){poolKey=html;pool.innerHTML=html.replace(/ id="mc_/g,' data-mid="').replace(/ id="ltimer_[^"]*"/g,'');}
+  }
   var last='';
   function draw(){
+    fill();
     var now=Date.now();
-    var picks=Array.prototype.filter.call(list.querySelectorAll('.mc'),function(c){
+    var picks=Array.prototype.filter.call(pool.querySelectorAll('.mc'),function(c){
       var labels=Array.prototype.map.call(c.querySelectorAll('.odd .ol'),function(x){return x.textContent.trim();}).join('');
       return c.dataset.st!=='live'&&+c.dataset.ko>now&&(labels==='1X2'||labels==='12')&&c.querySelectorAll('.tname').length===2&&!c.querySelector('.odd.disabled');
     }).slice(0,6);
-    var key=picks.map(function(c){return c.id+Array.prototype.map.call(c.querySelectorAll('.odd,.tname'),function(x){return x.className+x.innerHTML;}).join('');}).join('|');
+    var key=picks.map(function(c){return c.dataset.mid+Array.prototype.map.call(c.querySelectorAll('.odd,.tname'),function(x){var live=x.id&&document.getElementById(x.id);return (live?live.className:x.className)+x.innerHTML;}).join('');}).join('|');
     if(key===last)return; last=key;
     var old=box.querySelector('.tp-row'), x=old?old.scrollLeft:0;
     box.innerHTML=''; box.style.display=picks.length?'block':'none';
@@ -4211,7 +4231,7 @@ function showT(msg,type=''){
     row.className='tp-row';
     picks.forEach(function(c){
       var card=el('div','flex:0 0 84%;max-width:340px;scroll-snap-align:start;border:1px solid var(--bd);border-radius:16px;padding:11px;background:linear-gradient(160deg,rgba(0,200,83,.16),var(--s2) 70%);cursor:pointer');
-      var id=c.id.slice(3);
+      var id=c.dataset.mid;
       card.onclick=function(){if(window.openMatchDetail)openMatchDetail(id);};
       var lg=c.querySelector('.mc-league');
       var top=el('div','display:flex;justify-content:space-between;gap:8px;font-size:10px;font-weight:800;color:var(--mt);text-transform:uppercase');
@@ -4224,11 +4244,11 @@ function showT(msg,type=''){
       teams.appendChild(team(names[0])); teams.appendChild(mid); teams.appendChild(team(names[1])); card.appendChild(teams);
       var odds=el('div','display:flex;gap:6px');
       Array.prototype.forEach.call(c.querySelectorAll('.odd'),function(o){
-        var on=/\b(sel|selected|active|on)\b/.test(o.className);
+        var on=/\b(sel|selected|active|on)\b/.test(((o.id&&document.getElementById(o.id))||o).className);
         var b=el('div','flex:1;display:flex;justify-content:space-between;align-items:center;padding:10px;border-radius:10px;border:1px solid var(--bd);background:'+(on?'var(--g);color:#001':'var(--s3)'));
         b.appendChild(el('span','font-size:11px;opacity:.7',o.querySelector('.ol').textContent.trim()));
         b.appendChild(el('span','font-size:13px;font-weight:800'+(on?'':';color:var(--g)'),o.querySelector('.ov').textContent.trim()));
-        b.onclick=function(e){e.stopPropagation();o.click();};
+        b.onclick=function(e){e.stopPropagation();o.click();setTimeout(draw,50);};
         odds.appendChild(b);
       });
       card.appendChild(odds); row.appendChild(card);
@@ -4236,8 +4256,9 @@ function showT(msg,type=''){
     box.appendChild(row); row.scrollLeft=x;
   }
   var wait=false;
-  new MutationObserver(function(){if(!wait){wait=true;setTimeout(function(){wait=false;draw();},200);}})
-    .observe(list,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
+  var watch=new MutationObserver(function(){if(!wait){wait=true;setTimeout(function(){wait=false;draw();},300);}});
+  watch.observe(list,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
+  fetch('/api/sports/football',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){extra=(d&&d.data)||[];draw();}).catch(function(){});
   draw();
 })();
 </script>
