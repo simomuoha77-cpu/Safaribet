@@ -60,7 +60,7 @@
     var n = document.createElement('img'); n.className = 'tlg'; n.alt = ''; n.width = 18; n.height = 18; n.decoding = 'async'; n.referrerPolicy = 'no-referrer';
     n.style.cssText = BASE + 'object-fit:contain;border-radius:0;background:transparent;';
     n.onerror = function () { BAD[url] = 1; var r2 = n.parentNode; if (r2) r2.replaceChild(shield(name), n); };
-    n.src = url; return n;
+    n.src = /thesportsdb\.com\/images\/[^?]*\.(png|jpg)$/.test(url) ? url + "/tiny" : url; return n;
   }
   function nameOf(el) { var t = ''; for (var i = 0; i < el.childNodes.length; i++) if (el.childNodes[i].nodeType === 3) t += el.childNodes[i].nodeValue; return t.trim(); }
 
