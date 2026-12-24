@@ -1926,3 +1926,5 @@ function quickPicksFromCache(key, home, away) {
   return out;
 }
 module.exports.__setMarketsForTest = function (key, data) { matchMarketsCache.set(key, { ts: Date.now(), data }); };
+
+module.exports.feedLogoAll = function () { return Object.fromEntries(FEED_LOGOS); };

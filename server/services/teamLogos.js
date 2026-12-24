@@ -165,7 +165,7 @@ async function all() {
   const out = {};
   try { (await TeamLogo.find({ url: { $ne: '' } }, { key: 1, url: 1 }).lean()).forEach(d => { if (safeUrl(d.url)) out[d.key] = d.url; }); } catch (e) {}
   for (const [k, v] of MEM) if (v.url && !out[k]) out[k] = v.url;
-  try { const f = require('../providers/sofaBetsProvider').feedLogoFor; } catch (e) {}
+  try { for (const [k, v] of Object.entries(require('../providers/sofaBetsProvider').feedLogoAll())) if (safeUrl(v)) out[k] = v; } catch (e) {} /* sofa-logos */
   ALL.at = Date.now(); ALL.data = out; return out;
 }
 
