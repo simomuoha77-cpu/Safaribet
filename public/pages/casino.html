@@ -242,4 +242,5 @@ setInterval(loadBalance,5000);
   paint();
 })();
 </script>
+<script id="hide-free">(function(){function h(){document.querySelectorAll(".card").forEach(function(c){if(/free ?play/i.test(c.textContent))c.style.display="none"});document.querySelectorAll("body *:not(script):not(style)").forEach(function(e){if(!e.children.length&&/free play.*real money/i.test(e.textContent))e.style.display="none"})}new MutationObserver(h).observe(document.body,{childList:true,subtree:true});h()})();</script>
 </body></html>
