@@ -229,4 +229,28 @@ function showNoCasino(){
 loadBalance();
 setInterval(loadBalance,5000);
 </script><script>SB.run()</script>
+<script id="juanai-icons">
+(function(){
+  var BASE='https://casinosjuan.supportjuantunnel.workers.dev/casino/icons/';
+  var ALIAS={retro:'aviator','retro-aviator':'aviator','coin-flip':'coinflip',andarbahar:'andar-bahar',teenpatti:'teen-patti'};
+  function paint(){
+    document.querySelectorAll('.card[data-id]').forEach(function(card){
+      var id=String(card.getAttribute('data-id')).toLowerCase().replace(/[_ ]+/g,'-');
+      var art=card.querySelector('.art');
+      if(!art||id==='aviator'||id==='jetx'||art.querySelector('img[data-juan]'))return;
+      var img=new Image();
+      img.setAttribute('data-juan','1');
+      img.alt='';
+      img.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none;z-index:2';
+      img.onload=function(){img.style.display='block';art.classList.remove('noimg');};
+      img.onerror=function(){img.style.display='none';};
+      art.style.position='relative';
+      art.appendChild(img);
+      img.src=BASE+(ALIAS[id]||id)+'.svg';
+    });
+  }
+  new MutationObserver(paint).observe(document.body,{childList:true,subtree:true});
+  paint();
+})();
+</script>
 </body></html>
