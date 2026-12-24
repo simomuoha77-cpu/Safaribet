@@ -4196,6 +4196,10 @@ function showT(msg,type=''){
   var RANK=[/champions league/i,/^(english |england\W+)?premier league$/i,/la ?liga(?! ?2)/i,/^(italy\W+)?serie a$/i,/^(germany\W+)?bundesliga$/i,/ligue 1/i,/europa league|world cup|afcon|africa cup/i,/fkf|kenya/i];
   function rank(m){var l=String(m.league||'').trim();for(var i=0;i<RANK.length;i++)if(RANK[i].test(l))return i;
     try{if(window.isPopularMatch&&isPopularMatch(m))return RANK.length;}catch(e){}return RANK.length+1;}
+  // sb-big-teams
+  var BIG=/^(manchester city|manchester united|arsenal|liverpool|chelsea|tottenham( hotspur)?|real madrid|barcelona|atletico (de )?madrid|bayern (munich|munchen)|borussia dortmund|paris saint[ -]germain|psg|juventus|inter( milan| milano)?|ac milan|milan|napoli|gor mahia|afc leopards)$/;
+  function big(m){return [m.homeTeam,m.awayTeam].filter(function(n){
+    return BIG.test(String(n||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/^fc |^cf | fc$| cf$/g,'').trim());}).length;}
   function fill(){
     var seen={}, now=Date.now();
     var src=[].concat(window.featuredMatches||[],window.allMatches||[],(window.footballTabCache&&footballTabCache.data)||[],extra);
@@ -4203,7 +4207,7 @@ function showT(msg,type=''){
       if(!m||!m.matchId||seen[m.matchId]||m.status==='live')return false;
       var t=new Date(m.commenceTime).getTime(); if(!(t>now&&t<now+7*864e5))return false;
       return seen[m.matchId]=true;
-    }).sort(function(a,b){return rank(a)-rank(b)||new Date(a.commenceTime)-new Date(b.commenceTime);}).slice(0,12);
+    }).sort(function(a,b){return big(b)-big(a)||rank(a)-rank(b)||new Date(a.commenceTime)-new Date(b.commenceTime);}).slice(0,12);
     if(!window.renderMatch)return;
     var html=best.map(function(m){try{return renderMatch(m);}catch(e){return '';}}).join('');
     if(html!==poolKey){poolKey=html;pool.innerHTML=html.replace(/ id="mc_/g,' data-mid="').replace(/ id="ltimer_[^"]*"/g,'');}
