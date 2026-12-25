@@ -12,6 +12,7 @@ router.get('/current', async (req, res) => {
   try {
     const round = await JackpotRound.findOne({ status: { $in: ['open','locked'] } }).sort({ createdAt: -1 }).lean();
     if (!round) return res.json({ success: true, round: null });
+    if (round.status === 'open' && round.fixtures.some(f => new Date(f.commenceTime) <= new Date())) round.status = 'locked'; // jp-kickoff-lock
     const entryCount = await JackpotEntry.countDocuments({ roundId: round._id });
     res.json({ success: true, round: { ...round, entryCount } });
   } catch (e) { return safeError(res, e, 'jackpot/current'); }
@@ -49,6 +50,7 @@ router.post('/enter', auth, async (req, res) => {
     const round = await JackpotRound.findById(roundId);
     if (!round) return res.status(404).json({ success: false, message: 'Jackpot round not found' });
     if (round.status !== 'open') return res.status(400).json({ success: false, message: 'This round is no longer accepting entries — the first fixture has kicked off' });
+    if (round.fixtures.some(f => new Date(f.commenceTime) <= new Date())) return res.status(400).json({ success: false, message: 'Jackpot has started. Entries are closed.' }); // jp-kickoff-lock
 
     if (!Array.isArray(predictions) || predictions.length !== round.fixtures.length) {
       return res.status(400).json({ success: false, message: `You must predict all ${round.fixtures.length} fixtures` });

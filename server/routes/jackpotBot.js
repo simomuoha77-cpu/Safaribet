@@ -34,7 +34,7 @@ async function findFixtures(cfg) {
   const used = new Set(recent.flatMap(r => r.fixtures.map(f => f.matchId)));
   const allowed = String(cfg.leagues || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
   const found = await Match.find({ status: 'upcoming', sport: /^(football|soccer)/i,
-    commenceTime: { $gte: new Date(now + cfg.leadHours * 36e5), $lte: new Date(now + cfg.windowDays * 864e5) } })
+    commenceTime: { $gte: new Date(now + Math.max(cfg.leadHours, 1) * 36e5), $lte: new Date(now + (cfg.windowDays || 7) * 864e5) } })
     .sort({ commenceTime: 1 }).limit(1500).lean();
   const seen = new Set(), out = [];
   for (const m of found) {
