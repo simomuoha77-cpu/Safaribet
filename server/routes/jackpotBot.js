@@ -36,9 +36,17 @@ async function findFixtures(cfg) {
   const recent = await JackpotRound.find().sort({ createdAt: -1 }).limit(5).lean();
   const used = new Set(recent.flatMap(r => r.fixtures.map(f => f.matchId)));
   const allowed = String(cfg.leagues || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
-  const found = await Match.find({ status: 'upcoming', sport: /^(football|soccer)/i,
-    commenceTime: { $gte: new Date(now + Math.max(cfg.leadHours, 1) * 36e5), $lte: new Date(now + (cfg.windowDays || 7) * 864e5) } })
-    .sort({ commenceTime: 1 }).limit(1500).lean();
+  const from = now + Math.max(cfg.leadHours, 1) * 36e5, to = now + (cfg.windowDays || 7) * 864e5;
+  const saved = await Match.find({ status: 'upcoming', sport: /^(football|soccer)/i, commenceTime: { $gte: new Date(from), $lte: new Date(to) } })
+    .sort({ commenceTime: 1 }).limit(3000).lean();
+  let feed = []; // jp-feed: the list the site itself shows
+  try { feed = require('../providers/sofaBetsProvider').getLastFixtures().data || []; } catch (e) {}
+  const byId = new Map(saved.map(m => [m.matchId, m]));
+  for (const m of feed) {
+    const t = new Date(m.commenceTime).getTime();
+    if (m.matchId && m.status === 'upcoming' && t >= from && t <= to) byId.set(m.matchId, m);
+  }
+  const found = [...byId.values()].sort((a, b) => new Date(a.commenceTime) - new Date(b.commenceTime));
   const seen = new Set(), out = [];
   for (const m of found) {
     const key = (m.homeTeam + '|' + m.awayTeam).toLowerCase();
@@ -86,6 +94,8 @@ async function run(key) {
       const taken = await JackpotRound.findOne({ carriedOverFrom: prev._id }).lean();
       if (!taken && !(await JackpotEntry.countDocuments({ roundId: prev._id, isWinner: true }))) { poolAmount = prev.poolAmount; carriedOverFrom = prev._id; }
     }
+    for (const f of fixtures) await Match.updateOne({ matchId: f.matchId }, { $setOnInsert: { matchId: f.matchId, sport: 'football', league: f.league,
+      homeTeam: f.homeTeam, awayTeam: f.awayTeam, commenceTime: f.commenceTime, status: 'upcoming', odds: f.odds } }, { upsert: true });
     const round = await JackpotRound.create({ kind: key, name: `SafariBet ${key === 'midweek' ? 'Midweek ' : ''}Jackpot ${new Date().toISOString().slice(0, 10)}`,
       entryFee: cfg.entryFee, guaranteedPrize: cfg.guaranteedPrize, poolAmount, carriedOverFrom, fixtures });
     await Config.updateOne({ key }, { $set: { lastCreatedAt: new Date() } });

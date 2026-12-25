@@ -123,6 +123,12 @@ module.exports = { settleJackpots };
 
 // Run the jackpot bot after each settlement pass.
 module.exports.settleJackpots = async function () {
+  try { // ask the provider for results of started jackpot games
+    const { JackpotRound } = require('../models/Jackpot');
+    const rounds = await JackpotRound.find({ status: { $in: ['open', 'locked'] } }).lean();
+    const started = rounds.flatMap(r => r.fixtures).filter(f => new Date(f.commenceTime) <= new Date());
+    if (started.length) await require('../services/finalResultService').trackFixtures(started, require('../models/Match'));
+  } catch (e) { console.error('[jackpot-results]', e.message); }
   await settleJackpots();
   try { await require('../routes/jackpotBot').tick(); } catch (e) { console.error('[jackpot-bot]', e.message); }
 };
