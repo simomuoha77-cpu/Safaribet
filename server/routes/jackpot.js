@@ -10,7 +10,7 @@ const router = express.Router();
 // ── GET CURRENT OPEN ROUND ──
 router.get('/current', async (req, res) => {
   try {
-    const round = await JackpotRound.findOne({ status: { $in: ['open','locked'] } }).sort({ createdAt: -1 }).lean();
+    const round = await JackpotRound.findOne({ status: { $in: ['open','locked'] }, kind: req.query.kind === 'midweek' ? 'midweek' : { $ne: 'midweek' } }).sort({ createdAt: -1 }).lean();
     if (!round) return res.json({ success: true, round: null });
     if (round.status === 'open' && round.fixtures.some(f => new Date(f.commenceTime) <= new Date())) round.status = 'locked'; // jp-kickoff-lock
     const entryCount = await JackpotEntry.countDocuments({ roundId: round._id });
@@ -36,7 +36,9 @@ router.get('/my-entry/:roundId', auth, async (req, res) => {
 // real results for as long as it takes them to check back.
 router.get('/my-latest-entry', auth, async (req, res) => {
   try {
-    const entry = await JackpotEntry.findOne({ userId: req.user._id }).sort({ createdAt: -1 }).lean();
+    const mine = await JackpotEntry.find({ userId: req.user._id }).sort({ createdAt: -1 }).limit(30).lean();
+    const ofKind = await JackpotRound.find({ _id: { $in: mine.map(e => e.roundId) }, kind: req.query.kind === 'midweek' ? 'midweek' : { $ne: 'midweek' } }).lean();
+    const entry = mine.find(e => ofKind.some(r => String(r._id) === String(e.roundId)));
     if (!entry) return res.json({ success: true, entry: null, round: null });
     const round = await JackpotRound.findById(entry.roundId).lean();
     res.json({ success: true, entry, round: round || null });

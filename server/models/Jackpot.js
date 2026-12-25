@@ -8,6 +8,7 @@ const mongoose = require('mongoose');
 // gets a perfect score, the pool carries over to the next round (standard
 // jackpot mechanic — same as Betika/SportPesa).
 const jackpotRoundSchema = new mongoose.Schema({
+  kind:        { type: String, default: 'main' },
   name:        { type: String, required: true }, // e.g. "Midweek Jackpot"
   entryFee:    { type: Number, required: true },
   fixtures: [{

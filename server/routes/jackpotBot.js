@@ -19,11 +19,14 @@ const Picks = mongoose.model('JackpotBotPicks', new mongoose.Schema({
   picks: [{ matchId: String, pick: String, probability: Number }], createdAt: { type: Date, default: Date.now }
 }));
 
-const getConfig = () => Config.findOneAndUpdate({ key: 'main' }, { $setOnInsert: { key: 'main' } }, { upsert: true, new: true }).lean();
+const getConfig = (key = 'main') => Config.findOneAndUpdate({ key }, { $setOnInsert: key === 'midweek' ? { key, matches: 15 } : { key } }, { upsert: true, new: true }).lean();
+const kindOf = k => (k === 'midweek' ? 'midweek' : 'main');
+const ofKind = k => (k === 'midweek' ? 'midweek' : { $ne: 'midweek' });
+const TOP = /^(english )?premier league$|champions league|europa league|la ?liga|serie a|bundesliga|ligue 1|championship|premiership|liga portugal/i;
 async function note(cfg, status) {
   const set = { status, lastRunAt: new Date() };
   const update = cfg.status === status ? { $set: set } : { $set: set, $push: { logs: { $each: [{ at: new Date(), message: status }], $slice: -50 } } };
-  await Config.updateOne({ key: 'main' }, update);
+  await Config.updateOne({ key: cfg.key }, update);
   return status;
 }
 
@@ -42,6 +45,10 @@ async function findFixtures(cfg) {
     if (used.has(m.matchId) || seen.has(key)) continue;
     if (/virtual|simulated|\bsrl\b|e-?soccer|e-?football/i.test([m.league, m.homeTeam, m.awayTeam].join(' '))) continue;
     if (allowed.length && !allowed.some(l => String(m.league).toLowerCase().includes(l))) continue;
+    if (cfg.key === 'midweek') {
+      const day = new Date(new Date(m.commenceTime).getTime() + 3 * 36e5).getUTCDay(); // Kenya time
+      if (day < 2 || day > 4 || (!allowed.length && !TOP.test(String(m.league).trim()))) continue;
+    }
     const odds = {};
     for (const s of ['home', 'draw', 'away']) odds[s] = Number(resolveOdds(m, '1x2', s)?.odds) || 0;
     if (!(odds.home > 1 && odds.draw > 1 && odds.away > 1)) continue;
@@ -60,42 +67,45 @@ function predict(f) {
   return { matchId: f.matchId, pick: best[0], probability: Math.round(best[1] / total * 100) };
 }
 
-async function tick() {
-  await getConfig();
+async function run(key) {
+  await getConfig(key);
   const cfg = await Config.findOneAndUpdate(
-    { key: 'main', enabled: true, $or: [{ lockUntil: null }, { lockUntil: { $lt: new Date() } }] },
+    { key, enabled: true, $or: [{ lockUntil: null }, { lockUntil: { $lt: new Date() } }] },
     { $set: { lockUntil: new Date(Date.now() + 120000) } }, { new: true }).lean();
   if (!cfg) return 'Paused or already running';
   try {
     if (!(cfg.entryFee > 0) || !(cfg.matches >= 2)) return await note(cfg, 'Set an entry fee and match count first');
-    const busy = await JackpotRound.findOne({ status: { $in: ['open', 'locked', 'awaiting_approval'] } }).lean();
+    const busy = await JackpotRound.findOne({ status: { $in: ['open', 'locked', 'awaiting_approval'] }, kind: ofKind(key) }).lean();
     if (busy) return await note(cfg, `Waiting: "${busy.name}" is ${busy.status}`);
     const fixtures = await findFixtures(cfg);
     if (fixtures.length < cfg.matches) return await note(cfg, `Waiting for fixtures: ${fixtures.length} of ${cfg.matches} available`);
     let poolAmount = 0, carriedOverFrom = null;
-    const prev = await JackpotRound.findOne({ status: 'settled' }).sort({ settledAt: -1 }).lean();
+    const prev = await JackpotRound.findOne({ status: 'settled', kind: ofKind(key) }).sort({ settledAt: -1 }).lean();
     if (prev && prev.poolAmount > 0) {
       const { JackpotEntry } = require('../models/Jackpot');
       const taken = await JackpotRound.findOne({ carriedOverFrom: prev._id }).lean();
       if (!taken && !(await JackpotEntry.countDocuments({ roundId: prev._id, isWinner: true }))) { poolAmount = prev.poolAmount; carriedOverFrom = prev._id; }
     }
-    const round = await JackpotRound.create({ name: `SafariBet Jackpot ${new Date().toISOString().slice(0, 10)}`,
+    const round = await JackpotRound.create({ kind: key, name: `SafariBet ${key === 'midweek' ? 'Midweek ' : ''}Jackpot ${new Date().toISOString().slice(0, 10)}`,
       entryFee: cfg.entryFee, guaranteedPrize: cfg.guaranteedPrize, poolAmount, carriedOverFrom, fixtures });
-    await Config.updateOne({ key: 'main' }, { $set: { lastCreatedAt: new Date() } });
+    await Config.updateOne({ key }, { $set: { lastCreatedAt: new Date() } });
     await Picks.create({ roundId: round._id, picks: fixtures.map(predict) });
     return await note(cfg, `Published ${round.name} with ${fixtures.length} matches`);
   } catch (e) {
     return await note(cfg, 'Error: ' + e.message);
   } finally {
-    await Config.updateOne({ key: 'main' }, { $set: { lockUntil: null } });
+    await Config.updateOne({ key }, { $set: { lockUntil: null } });
   }
 }
+
+async function tick() { await run('main'); await run('midweek'); }
 
 const router = express.Router();
 router.get('/', requireAdmin, async (req, res) => {
   try {
-    const config = await getConfig();
-    const history = await Picks.find().sort({ createdAt: -1 }).limit(10).lean();
+    const config = await getConfig(kindOf(req.query.kind));
+    const mineIds = (await JackpotRound.find({ kind: ofKind(config.key) }).sort({ createdAt: -1 }).limit(10).lean()).map(r => r._id);
+    const history = await Picks.find({ roundId: { $in: mineIds } }).sort({ createdAt: -1 }).lean();
     const rounds = await JackpotRound.find({ _id: { $in: history.map(h => h.roundId) } }).lean();
     let right = 0, total = 0;
     for (const h of history) for (const f of (rounds.find(r => String(r._id) === String(h.roundId))?.fixtures || [])) {
@@ -108,7 +118,8 @@ router.get('/', requireAdmin, async (req, res) => {
 });
 router.post('/', requireAdmin, async (req, res) => {
   try {
-    await getConfig();
+    const key = kindOf(req.query.kind);
+    await getConfig(key);
     const b = req.body || {}, set = {};
     if (typeof b.enabled === 'boolean') set.enabled = b.enabled;
     for (const k of ['matches', 'entryFee', 'guaranteedPrize', 'leadHours', 'windowDays']) {
@@ -118,8 +129,8 @@ router.post('/', requireAdmin, async (req, res) => {
       set[k] = n;
     }
     if (typeof b.leagues === 'string') set.leagues = b.leagues.slice(0, 1000);
-    await Config.updateOne({ key: 'main' }, { $set: set });
-    res.json({ success: true, status: await tick() });
+    await Config.updateOne({ key }, { $set: set });
+    res.json({ success: true, status: await run(key) });
   } catch (e) { return safeError(res, e, 'jackpot/bot'); }
 });
 module.exports = { router, tick };

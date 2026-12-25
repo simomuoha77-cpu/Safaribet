@@ -3654,7 +3654,7 @@ document.addEventListener('keydown',e=>{
   var panel=document.getElementById('panel-jackpot'); if(!panel)return;
   var card=document.createElement('div'); card.className='sec';
   card.innerHTML='<div class="sec-hdr"><h3>🤖 Jackpot Bot <span id="jbBadge" style="font-size:11px;padding:3px 9px;border-radius:99px;border:1px solid"></span></h3><button class="btn btn-ghost btn-sm" id="jbRefresh">↻ Refresh</button></div>'
-   +'<div id="jbStats" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px"></div><div id="jbStatus" style="font-size:12px;margin-bottom:10px">Loading...</div>'
+   +'<select class="inp" id="jbKind"><option value="main">Main jackpot</option><option value="midweek">Midweek jackpot (Tue–Thu)</option></select><div id="jbStats" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px"></div><div id="jbStatus" style="font-size:12px;margin-bottom:10px">Loading...</div>'
    +'<div id="jbForm"></div><button class="btn btn-g btn-full" id="jbToggle" style="margin-top:12px"></button><button class="btn btn-ghost btn-full" id="jbRun" style="margin-top:8px">Save settings and check now</button>'
    +'<details style="margin-top:12px"><summary>Latest picks</summary><div id="jbPicks" style="font-size:12px"></div></details><details style="margin-top:8px"><summary>Activity log</summary><div id="jbLogs" style="font-size:12px"></div></details>';
   panel.insertBefore(card,panel.firstChild);
@@ -3664,7 +3664,7 @@ document.addEventListener('keydown',e=>{
   function rows(id,list){var el=$(id);el.textContent='';(list.length?list:['Nothing yet']).forEach(function(t){var d=document.createElement('div');d.textContent=t;d.style.padding='3px 0';el.appendChild(d);});}
   function fail(msg){$('jbStatus').textContent='Bot not reachable: '+msg;}
   function load(){
-    api('/api/jackpot/admin/bot').then(function(d){
+    api('/api/jackpot/admin/bot?kind='+$('jbKind').value).then(function(d){
       if(!d||!d.config){fail((d&&d.message)||'no answer from the server');return;}
       var c=d.config; enabled=c.enabled; loaded=true;
       $('jbBadge').textContent=enabled?'ON':'PAUSED'; $('jbBadge').style.color=enabled?'#00c853':'#ffb300';
@@ -3681,12 +3681,12 @@ document.addEventListener('keydown',e=>{
   function save(extra){
     if(!loaded){load();return;}
     var body=extra||{};F.forEach(function(f){body[f[0]]=$('jb_'+f[0]).value;});
-    api('/api/jackpot/admin/bot',{method:'POST',body:JSON.stringify(body)}).then(function(r){
+    api('/api/jackpot/admin/bot?kind='+$('jbKind').value,{method:'POST',body:JSON.stringify(body)}).then(function(r){
       if(!r||r.success===false){fail((r&&r.message)||'save failed');return;}
       load(); if(window.loadJpRounds)loadJpRounds();
     }).catch(function(e){fail(e.message);});
   }
-  $('jbRefresh').onclick=load; $('jbRun').onclick=function(){save();};
+  $('jbRefresh').onclick=load; $('jbKind').onchange=function(){loaded=false;load();}; $('jbRun').onclick=function(){save();};
   $('jbToggle').onclick=function(){
     if(!enabled&&!confirm('Turn on automatic publishing? Entry fee KES '+$('jb_entryFee').value+', guaranteed prize KES '+$('jb_guaranteedPrize').value))return;
     save({enabled:!enabled});

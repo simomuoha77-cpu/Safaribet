@@ -84,11 +84,17 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--tx);min-hei
   <div class="tb-ttl">🏆 Jackpot</div>
 </div>
 
+<div style="display:flex;gap:8px;padding:10px 14px">
+  <button id="tab-main" onclick="sessionStorage.setItem('jpKind','main');location.reload()" style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--g);background:transparent;color:var(--g);font-weight:700">Jackpot</button>
+  <button id="tab-midweek" onclick="sessionStorage.setItem('jpKind','midweek');location.reload()" style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--g);background:transparent;color:var(--g);font-weight:700">Midweek</button>
+</div>
 <div id="content">
   <div class="empty">Loading jackpot…</div>
 </div>
 
 <script type="text/sb-page">
+var jpKind = sessionStorage.getItem('jpKind') === 'midweek' ? 'midweek' : 'main';
+var jpTab = document.getElementById('tab-' + jpKind); if (jpTab) { jpTab.style.background = 'var(--g)'; jpTab.style.color = '#001'; }
 let round = null;
 let myEntry = null;
 let picks = {}; // matchId -> pick
@@ -97,7 +103,7 @@ let countdownTimer = null;
 
 async function init(){
   try {
-    const r = await fetch('/api/jackpot/current');
+    const r = await fetch('/api/jackpot/current?kind=' + jpKind);
     const d = await r.json();
     const token = localStorage.getItem('token');
 
@@ -119,7 +125,7 @@ async function init(){
     // results instead of just "no active jackpot". Without this, results
     // become invisible the moment a round finishes.
     if (token) {
-      const lr = await fetch('/api/jackpot/my-latest-entry', { headers: { 'Authorization': 'Bearer '+token } });
+      const lr = await fetch('/api/jackpot/my-latest-entry?kind=' + jpKind, { headers: { 'Authorization': 'Bearer '+token } });
       const ld = await lr.json();
       if (ld.success && ld.entry && ld.round && ld.round.status !== 'open' && ld.round.status !== 'locked') {
         round = ld.round;
