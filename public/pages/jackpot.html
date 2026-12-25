@@ -226,7 +226,7 @@ function render(){
     html += `
       <div class="enter-bar">
         <div class="enter-progress">${done} / ${round.fixtures.length} predicted</div>
-        <button class="enter-btn" id="enterBtn" ${done<round.fixtures.length?'disabled':''} onclick="enterJackpot()">Enter for KES ${round.entryFee}</button>
+        <button class="enter-btn" id="enterBtn" ${done<round.fixtures.length?'disabled':''} onclick="if(confirm('Pay KES ${round.entryFee} for this ticket? Picks cannot be changed.'))enterJackpot()">Enter for KES ${round.entryFee}</button>
         <div class="res" id="enterRes"></div>
       </div>`;
   }

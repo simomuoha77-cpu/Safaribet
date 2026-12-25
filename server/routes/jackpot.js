@@ -192,3 +192,22 @@ router.post('/admin/approve/:roundId', requireAdmin, async (req, res) => {
 module.exports = router;
 
 router.use('/admin/bot', require('./jackpotBot').router);
+
+// Admin: who entered each jackpot round (read only)
+router.get('/admin/entries', requireAdmin, async (req, res) => {
+  try {
+    const rounds = await JackpotRound.find().sort({ createdAt: -1 }).limit(30).lean();
+    const id = String(req.query.roundId || '');
+    const round = rounds.find(x => String(x._id) === id) || rounds[0];
+    if (!round) return res.json({ success: true, rounds: [], round: null, entries: [] });
+    const rows = await JackpotEntry.find({ roundId: round._id }).sort({ createdAt: -1 }).limit(5000).lean();
+    const User = require('../models/User');
+    const users = await User.find({ _id: { $in: rows.map(e => e.userId) } }, { username: 1, phone: 1 }).lean();
+    const who = new Map(users.map(u => [String(u._id), u]));
+    res.json({ success: true,
+      rounds: rounds.map(x => ({ id: x._id, name: x.name, status: x.status })),
+      round,
+      entries: rows.map(e => ({ username: who.get(String(e.userId))?.username || 'deleted user', phone: who.get(String(e.userId))?.phone || '',
+        createdAt: e.createdAt, correctCount: e.correctCount, isWinner: e.isWinner, payout: e.payout, paid: !!e.creditedAt, predictions: e.predictions })) });
+  } catch (e) { return safeError(res, e, 'jackpot/admin/entries'); }
+});

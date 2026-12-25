@@ -3696,5 +3696,58 @@ document.addEventListener('keydown',e=>{
   new MutationObserver(check).observe(panel,{attributes:true}); check();
 })();
 </script>
+<script id="jp-entries">
+(function(){
+  var panel=document.getElementById('panel-jackpot'); if(!panel)return;
+  var card=document.createElement('div'); card.className='sec';
+  card.innerHTML='<div class="sec-hdr"><h3>🎟️ Jackpot Entries</h3><button class="btn btn-ghost btn-sm" id="jeRefresh">↻ Refresh</button></div><select class="inp" id="jeRound"></select><div id="jeSum" style="font-size:13px;margin:8px 0;line-height:1.7"></div><input class="inp" id="jeSearch" placeholder="Search name or phone"><div id="jeList"></div><button class="btn btn-ghost btn-full" id="jeCsv" style="margin-top:8px">Download CSV</button>';
+  var bot=panel.firstElementChild; panel.insertBefore(card,bot?bot.nextSibling:null);
+  var $=function(i){return card.querySelector('#'+i);}, data=null, LIMIT=50, shown=LIMIT;
+  var SHORT={home:'1',draw:'X',away:'2'};
+  function el(t,css,text){var e=document.createElement(t);e.style.cssText=css||'';if(text!=null)e.textContent=text;return e;}
+  function money(n){return 'KES '+Number(n||0).toLocaleString();}
+  function graded(){return data.round.status==='awaiting_approval'||data.round.status==='settled';}
+  function filtered(){var q=$('jeSearch').value.trim().toLowerCase();return data.entries.filter(function(e){return !q||(e.username+' '+e.phone).toLowerCase().indexOf(q)>=0;});}
+  function draw(){
+    var box=$('jeList'); box.textContent=''; if(!data||!data.round){box.textContent='No rounds yet';return;}
+    var r=data.round, n=data.entries.length, stake=n*r.entryFee;
+    var lines=['Entries: '+n+' · Stakes: '+money(stake),'Status: '+r.status+' · Pool: '+money(r.poolAmount)];
+    if(r.guaranteedPrize)lines.push('Guaranteed: '+money(r.guaranteedPrize)+' · Shortfall if won: '+money(Math.max(0,r.guaranteedPrize-(r.poolAmount||0))));
+    $('jeSum').textContent=''; lines.forEach(function(t){$('jeSum').appendChild(el('div','',t));});
+    var list=filtered();
+    list.slice(0,shown).forEach(function(e){
+      var d=el('details','border-bottom:1px solid var(--bd);padding:8px 0');
+      var s=el('summary','cursor:pointer',e.username+' · '+e.phone+' · '+new Date(e.createdAt).toLocaleString()+(graded()?' · '+e.correctCount+'/'+r.fixtures.length:'')+(e.isWinner?' · 🏆 '+money(e.payout)+(e.paid?' paid':' not paid'):''));
+      d.appendChild(s);
+      r.fixtures.forEach(function(f,i){var pk=(e.predictions.filter(function(x){return x.matchId===f.matchId;})[0]||{}).pick;
+        d.appendChild(el('div','font-size:12px;padding:2px 0',(i+1)+'. '+f.homeTeam+' v '+f.awayTeam+' → '+(SHORT[pk]||'-')+(f.result?(f.result===pk?' ✅':' ❌'):'')));});
+      box.appendChild(d);
+    });
+    if(!list.length)box.textContent='No entries';
+    if(list.length>shown){var m=el('button','','Show more ('+(list.length-shown)+')');m.className='btn btn-ghost btn-full';m.onclick=function(){shown+=LIMIT;draw();};box.appendChild(m);}
+  }
+  function load(id){
+    api('/api/jackpot/admin/entries'+(id?'?roundId='+id:'')).then(function(d){
+      if(!d||d.success===false){$('jeList').textContent='Could not load: '+((d&&d.message)||'no answer');return;}
+      data=d; shown=LIMIT; var sel=$('jeRound'); sel.textContent='';
+      d.rounds.forEach(function(x){var o=el('option','',x.name+' ('+x.status+')');o.value=x.id;sel.appendChild(o);});
+      if(d.round)sel.value=d.round._id; draw();
+    }).catch(function(e){$('jeList').textContent='Could not load: '+e.message;});
+  }
+  $('jeRefresh').onclick=function(){load($('jeRound').value);}; $('jeRound').onchange=function(){load(this.value);};
+  $('jeSearch').oninput=function(){shown=LIMIT;draw();};
+  $('jeCsv').onclick=function(){
+    if(!data||!data.round)return;
+    function q(v){v=String(v);if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';}
+    var rows=[['Username','Phone','Time','Picks','Correct','Winner','Payout','Paid']].concat(data.entries.map(function(e){
+      return [e.username,e.phone,e.createdAt,data.round.fixtures.map(function(f){return SHORT[(e.predictions.filter(function(x){return x.matchId===f.matchId;})[0]||{}).pick]||'-';}).join(' '),graded()?e.correctCount:'',e.isWinner?'yes':'no',e.payout,e.paid?'yes':'no'];}));
+    var link=document.createElement('a'); link.href=URL.createObjectURL(new Blob([rows.map(function(x){return x.map(q).join(',');}).join(String.fromCharCode(10))],{type:'text/csv'}));
+    link.download='jackpot-entries.csv'; link.click();
+  };
+  var was=false;
+  function check(){var v=panel.offsetParent!==null;if(v&&!was)load();was=v;}
+  new MutationObserver(check).observe(panel,{attributes:true}); check();
+})();
+</script>
 </body>
 </html>
