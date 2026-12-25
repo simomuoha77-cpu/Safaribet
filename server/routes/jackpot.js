@@ -204,10 +204,13 @@ router.get('/admin/entries', requireAdmin, async (req, res) => {
     const User = require('../models/User');
     const users = await User.find({ _id: { $in: rows.map(e => e.userId) } }, { username: 1, phone: 1 }).lean();
     const who = new Map(users.map(u => [String(u._id), u]));
+    const games = await require('../models/Match').find({ matchId: { $in: round.fixtures.map(f => f.matchId) } }, { matchId: 1, status: 1, score: 1 }).lean();
+    const done = new Map(games.filter(g => g.status === 'finished' && g.score && g.score.home != null).map(g => [g.matchId, g.score]));
+    round.fixtures.forEach(f => { const s = done.get(f.matchId); if (s) f.score = { home: s.home, away: s.away }; });
     res.json({ success: true,
       rounds: rounds.map(x => ({ id: x._id, name: x.name, status: x.status })),
       round,
-      entries: rows.map(e => ({ username: who.get(String(e.userId))?.username || 'deleted user', phone: who.get(String(e.userId))?.phone || '',
+      entries: rows.map(e => ({ code: 'JP' + String(e._id).slice(-8).toUpperCase(), username: who.get(String(e.userId))?.username || 'deleted user', phone: who.get(String(e.userId))?.phone || '',
         createdAt: e.createdAt, correctCount: e.correctCount, isWinner: e.isWinner, payout: e.payout, paid: !!e.creditedAt, predictions: e.predictions })) });
   } catch (e) { return safeError(res, e, 'jackpot/admin/entries'); }
 });

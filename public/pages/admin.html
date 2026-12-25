@@ -3715,12 +3715,25 @@ document.addEventListener('keydown',e=>{
     if(r.guaranteedPrize)lines.push('Guaranteed: '+money(r.guaranteedPrize)+' · Shortfall if won: '+money(Math.max(0,r.guaranteedPrize-(r.poolAmount||0))));
     $('jeSum').textContent=''; lines.forEach(function(t){$('jeSum').appendChild(el('div','',t));});
     var list=filtered();
-    list.slice(0,shown).forEach(function(e){
-      var d=el('details','border-bottom:1px solid var(--bd);padding:8px 0');
-      var s=el('summary','cursor:pointer',e.username+' · '+e.phone+' · '+new Date(e.createdAt).toLocaleString()+(graded()?' · '+e.correctCount+'/'+r.fixtures.length:'')+(e.isWinner?' · 🏆 '+money(e.payout)+(e.paid?' paid':' not paid'):''));
-      d.appendChild(s);
-      r.fixtures.forEach(function(f,i){var pk=(e.predictions.filter(function(x){return x.matchId===f.matchId;})[0]||{}).pick;
-        d.appendChild(el('div','font-size:12px;padding:2px 0',(i+1)+'. '+f.homeTeam+' v '+f.awayTeam+' → '+(SHORT[pk]||'-')+(f.result?(f.result===pk?' ✅':' ❌'):'')));});
+    /* jp-ticket-cards */ list.slice(0,shown).forEach(function(e){
+      var closed=graded(), state=closed?(e.isWinner?'WON':'LOST'):'PENDING', col={WON:'#00c853',LOST:'#ff3d60',PENDING:'#ffb300'}[state];
+      var d=el('div','border:1px solid var(--bd);border-left:4px solid '+col+';border-radius:12px;padding:12px;margin-top:10px;font-size:13px');
+      var head=el('div','display:flex;justify-content:space-between;font-weight:800;font-size:15px');
+      head.appendChild(el('span','',e.code||'')); head.appendChild(el('span','font-size:11px;color:'+col,state+(e.paid?' · PAID':''))); d.appendChild(head);
+      d.appendChild(el('div','margin:6px 0','👤 '+e.username+' ('+e.phone+')'));
+      var right=0;
+      r.fixtures.forEach(function(f){
+        var pk=(e.predictions.filter(function(x){return x.matchId===f.matchId;})[0]||{}).pick, s=f.score;
+        var res=f.result||(s?(s.home>s.away?'home':s.home<s.away?'away':'draw'):null);
+        var st=res?(res===pk?'Won':'Lost'):(closed?'Void':'Pending'); if(st==='Won')right++;
+        var row=el('div','display:flex;justify-content:space-between;gap:8px;padding:3px 0');
+        var left=el('span','',({Won:'✅ ',Lost:'❌ ',Void:'↩️ ',Pending:'⏳ '})[st]+f.homeTeam+' vs '+f.awayTeam+' → ');
+        left.appendChild(el('b','',pk==='home'?f.homeTeam:pk==='away'?f.awayTeam:pk==='draw'?'Draw':'-'));
+        if(s)left.appendChild(el('span','opacity:.7',' (FT '+s.home+'-'+s.away+')'));
+        row.appendChild(left); row.appendChild(el('span','font-weight:700;color:'+({Won:'#00c853',Lost:'#ff3d60',Void:'#aaa',Pending:'#ffb300'})[st],st)); d.appendChild(row);
+      });
+      d.appendChild(el('div','margin-top:8px;font-weight:700','Stake: '+money(r.entryFee)+' · Correct: '+(closed?e.correctCount:right)+'/'+r.fixtures.length+' · '+(e.isWinner?'Payout: '+money(e.payout):'Jackpot: '+money(r.guaranteedPrize||r.poolAmount))));
+      d.appendChild(el('div','opacity:.6;margin-top:4px',new Date(e.createdAt).toLocaleString()));
       box.appendChild(d);
     });
     if(!list.length)box.textContent='No entries';
@@ -3728,7 +3741,7 @@ document.addEventListener('keydown',e=>{
   }
   function load(id){
     api('/api/jackpot/admin/entries'+(id?'?roundId='+id:'')).then(function(d){
-      if(!d||d.success===false){$('jeList').textContent='Could not load: '+((d&&d.message)||'no answer');return;}
+      if(!d||d.success===false){$('jeList').textContent='Could not load: '+((d&&(d.message||d.error))||'the server does not have this yet. Wait for the deploy to finish, then tap Refresh');return;}
       data=d; shown=LIMIT; var sel=$('jeRound'); sel.textContent='';
       d.rounds.forEach(function(x){var o=el('option','',x.name+' ('+x.status+')');o.value=x.id;sel.appendChild(o);});
       if(d.round)sel.value=d.round._id; draw();
