@@ -4268,6 +4268,54 @@ function showT(msg,type=''){
   draw();
 })();
 </script>
+<script type="text/sb-page" id="sb-jp-banner">
+(function(){
+  var list=document.getElementById('matchList'); if(!list||document.getElementById('jpBanner'))return;
+  var box=document.createElement('div'); box.id='jpBanner'; box.style.cssText='display:none;padding:10px 12px 2px';
+  list.parentNode.insertBefore(box,document.getElementById('topPicks')||list);
+  function el(tag,css,text){var e=document.createElement(tag);e.style.cssText=css||'';if(text!=null)e.textContent=text;return e;}
+  function get(k){return fetch('/api/jackpot/current?kind='+k,{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){return d&&d.round;}).catch(function(){return null;});}
+  Promise.all([get('main'),get('midweek')]).then(function(res){
+    var seen={}, rounds=res.filter(function(r){if(!r||r.status!=='open'||seen[r._id])return false;return seen[r._id]=true;});
+    if(!rounds.length)return;
+    var row=el('div','display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory'), dots=el('div','display:flex;gap:5px;justify-content:center;padding-top:6px'), clocks=[];
+    rounds.forEach(function(r){
+      var mega=r.kind==='midweek', gold=mega?'#ffc83d':'#3dffb0';
+      var card=el('div','flex:0 0 100%;box-sizing:border-box;scroll-snap-align:start;border-radius:16px;padding:14px;color:#fff;cursor:pointer;background:linear-gradient(120deg,'+(mega?'#2a1c0c,#6b3a12':'#06301d,#0c6b5a')+')');
+      var top=el('div','display:flex;justify-content:space-between;align-items:flex-start;gap:8px');
+      top.appendChild(el('span','font-size:11px;font-weight:800;letter-spacing:1px',mega?'👑 MEGA JACKPOT':'🏆 DAILY JACKPOT'));
+      var clock=el('div','text-align:right'); top.appendChild(clock); card.appendChild(top);
+      var prize=Number(r.guaranteedPrize||r.poolAmount||0);
+      var amt=el('div','font-size:32px;font-weight:900;margin-top:4px;color:'+gold,'KES '+prize.toLocaleString());
+      card.appendChild(amt);
+      if(!r.guaranteedPrize)card.appendChild(el('div','font-size:10px;opacity:.7','Current prize pool'));
+      var bars=el('div','display:flex;gap:4px;margin:8px 0 6px');
+      r.fixtures.forEach(function(){bars.appendChild(el('span','flex:1;max-width:14px;height:4px;border-radius:2px;background:'+gold));});
+      card.appendChild(bars);
+      var foot=el('div','display:flex;justify-content:space-between;align-items:center;gap:8px');
+      foot.appendChild(el('span','font-size:11px',r.fixtures.length+' games · KES '+r.entryFee));
+      foot.appendChild(el('span','background:#fff;color:#000;border-radius:99px;padding:8px 14px;font-size:12px;font-weight:800;white-space:nowrap','Play · KES '+r.entryFee+' →'));
+      card.appendChild(foot);
+      card.onclick=function(){sessionStorage.setItem('jpKind',mega?'midweek':'main');if(window.SB&&SB.go)SB.go('/jackpot');else location.href='/jackpot';};
+      row.appendChild(card); dots.appendChild(el('span','width:6px;height:6px;border-radius:3px;background:var(--mt)'));
+      clocks.push({end:Math.min.apply(null,r.fixtures.map(function(f){return Date.parse(f.commenceTime);})),node:clock,card:card});
+    });
+    function tick(){
+      clocks.forEach(function(c){
+        var s=Math.floor((c.end-Date.now())/1000);
+        if(!(s>0)){c.node.textContent='Entries closed';return;}
+        var d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
+        c.node.textContent='';
+        c.node.appendChild(el('div','font-size:9px;opacity:.7','CLOSES IN'));
+        c.node.appendChild(el('div','font-size:14px;font-weight:800',(d?d+'d '+h+'h '+m+'m':h+'h '+m+'m '+(s%60)+'s')));
+      });
+    }
+    box.appendChild(row); if(rounds.length>1){box.appendChild(dots);
+      var at=0; setInterval(function(){if(!document.body.contains(row))return;at=(at+1)%rounds.length;row.scrollTo({left:at*(row.clientWidth+10),behavior:'smooth'});},6000);}
+    box.style.display='block'; tick(); setInterval(tick,1000);
+  });
+})();
+</script>
 <script>SB.run()</script>
 <script src="/js/bet-gate.js" defer></script>
 <script src="/js/team-logos.js" defer></script>
