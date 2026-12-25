@@ -3649,5 +3649,35 @@ document.addEventListener('keydown',e=>{
 
 
 <script src="/js/admin-extra.js"></script>
+<script id="jackpot-bot">
+(function(){
+  var btn=document.createElement('button'); btn.textContent='🤖 Jackpot bot';
+  btn.style.cssText='position:fixed;right:12px;bottom:80px;z-index:9999;padding:10px 14px;border-radius:20px;border:0;background:#00c853;color:#001;font-weight:700';
+  var box=document.createElement('div');
+  box.style.cssText='display:none;position:fixed;inset:0;z-index:10000;overflow:auto;background:#0b110d;color:#e8f5e9;padding:16px;font-size:14px';
+  document.body.appendChild(btn); document.body.appendChild(box);
+  var F=[['matches','Matches per round'],['entryFee','Entry fee (KES)'],['guaranteedPrize','Guaranteed prize (KES, 0 = pool only)'],['leagues','Leagues, comma separated (blank = all)'],['leadHours','Hours before first kickoff'],['windowDays','Days ahead to search']];
+  function show(){
+    api('/api/jackpot/admin/bot').then(function(d){
+      if(!d||!d.config){alert((d&&d.message)||'Could not load the bot');return;}
+      var c=d.config; box.innerHTML=''; box.style.display='block';
+      function add(tag,text){var e=document.createElement(tag);if(text!=null)e.textContent=text;e.style.cssText='display:block;margin:6px 0';box.appendChild(e);return e;}
+      add('h3','Jackpot bot: '+(c.enabled?'ON':'PAUSED'));
+      add('div','Status: '+(c.status||'never run')+' · Last published: '+(c.lastCreatedAt?new Date(c.lastCreatedAt).toLocaleString():'never'));
+      var inputs={};
+      F.forEach(function(f){add('label',f[1]);var i=add('input');i.value=c[f[0]];i.style.cssText='width:100%;padding:8px';inputs[f[0]]=i;});
+      function save(extra){var b=extra||{};F.forEach(function(f){b[f[0]]=inputs[f[0]].value;});
+        api('/api/jackpot/admin/bot',{method:'POST',body:JSON.stringify(b)}).then(function(r){if(r&&r.success===false)alert(r.message);show();});}
+      add('button','Save').onclick=function(){save();};
+      add('button',c.enabled?'Pause':'Save and turn ON').onclick=function(){save({enabled:!c.enabled});};
+      add('button','Close').onclick=function(){box.style.display='none';};
+      add('div','Prediction accuracy (last 10 rounds): '+d.accuracy);
+      (d.latest||[]).forEach(function(p,n){add('div',(n+1)+'. '+p.pick.toUpperCase()+' '+p.probability+'%');});
+      (c.logs||[]).slice(-10).reverse().forEach(function(l){add('div',new Date(l.at).toLocaleString()+' — '+l.message);});
+    }).catch(function(e){alert(e.message);});
+  }
+  btn.onclick=show;
+})();
+</script>
 </body>
 </html>

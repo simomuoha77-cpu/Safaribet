@@ -120,3 +120,9 @@ async function settleJackpots() {
 }
 
 module.exports = { settleJackpots };
+
+// Run the jackpot bot after each settlement pass.
+module.exports.settleJackpots = async function () {
+  await settleJackpots();
+  try { await require('../routes/jackpotBot').tick(); } catch (e) { console.error('[jackpot-bot]', e.message); }
+};

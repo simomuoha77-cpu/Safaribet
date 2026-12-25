@@ -186,3 +186,5 @@ router.post('/admin/approve/:roundId', requireAdmin, async (req, res) => {
 });
 
 module.exports = router;
+
+router.use('/admin/bot', require('./jackpotBot').router);
