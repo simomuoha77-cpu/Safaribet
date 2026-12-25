@@ -3649,34 +3649,51 @@ document.addEventListener('keydown',e=>{
 
 
 <script src="/js/admin-extra.js"></script>
-<script id="jackpot-bot">
+<script id="jp-bot-v2">
 (function(){
-  var btn=document.createElement('button'); btn.textContent='🤖 Jackpot bot';
-  btn.style.cssText='position:fixed;right:12px;bottom:160px;z-index:2147483000;padding:10px 14px;border-radius:20px;border:0;background:#00c853;color:#001;font-weight:700';
-  var box=document.createElement('div');
-  box.style.cssText='display:none;position:fixed;inset:0;z-index:2147483001;overflow:auto;background:#0b110d;color:#e8f5e9;padding:16px;font-size:14px';
-  document.body.appendChild(btn); document.body.appendChild(box);
-  var F=[['matches','Matches per round'],['entryFee','Entry fee (KES)'],['guaranteedPrize','Guaranteed prize (KES, 0 = pool only)'],['leagues','Leagues, comma separated (blank = all)'],['leadHours','Hours before first kickoff'],['windowDays','Days ahead to search']];
-  function show(){
+  var panel=document.getElementById('panel-jackpot'); if(!panel)return;
+  var card=document.createElement('div'); card.className='sec';
+  card.innerHTML='<div class="sec-hdr"><h3>🤖 Jackpot Bot <span id="jbBadge" style="font-size:11px;padding:3px 9px;border-radius:99px;border:1px solid"></span></h3><button class="btn btn-ghost btn-sm" id="jbRefresh">↻ Refresh</button></div>'
+   +'<div id="jbStats" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px"></div><div id="jbStatus" style="font-size:12px;margin-bottom:10px">Loading...</div>'
+   +'<div id="jbForm"></div><button class="btn btn-g btn-full" id="jbToggle" style="margin-top:12px"></button><button class="btn btn-ghost btn-full" id="jbRun" style="margin-top:8px">Save settings and check now</button>'
+   +'<details style="margin-top:12px"><summary>Latest picks</summary><div id="jbPicks" style="font-size:12px"></div></details><details style="margin-top:8px"><summary>Activity log</summary><div id="jbLogs" style="font-size:12px"></div></details>';
+  panel.insertBefore(card,panel.firstChild);
+  var $=function(id){return card.querySelector('#'+id);}, enabled=false, loaded=false;
+  var F=[['matches','Matches per round'],['entryFee','Entry fee (KES)'],['guaranteedPrize','Guaranteed prize (KES, 0 = pool only)'],['leagues','Leagues, comma separated (blank = all)'],['leadHours','Minimum hours before first kickoff'],['windowDays','Days ahead to search']];
+  F.forEach(function(f){var l=document.createElement('label');l.className='lbl';l.textContent=f[1];var i=document.createElement('input');i.className='inp';i.id='jb_'+f[0];if(f[0]!=='leagues')i.type='number';$('jbForm').appendChild(l);$('jbForm').appendChild(i);});
+  function rows(id,list){var el=$(id);el.textContent='';(list.length?list:['Nothing yet']).forEach(function(t){var d=document.createElement('div');d.textContent=t;d.style.padding='3px 0';el.appendChild(d);});}
+  function fail(msg){$('jbStatus').textContent='Bot not reachable: '+msg;}
+  function load(){
     api('/api/jackpot/admin/bot').then(function(d){
-      if(!d||!d.config){alert((d&&d.message)||'Could not load the bot');return;}
-      var c=d.config; box.innerHTML=''; box.style.display='block';
-      function add(tag,text){var e=document.createElement(tag);if(text!=null)e.textContent=text;e.style.cssText='display:block;margin:6px 0';box.appendChild(e);return e;}
-      add('h3','Jackpot bot: '+(c.enabled?'ON':'PAUSED'));
-      add('div','Status: '+(c.status||'never run')+' · Last published: '+(c.lastCreatedAt?new Date(c.lastCreatedAt).toLocaleString():'never'));
-      var inputs={};
-      F.forEach(function(f){add('label',f[1]);var i=add('input');i.value=c[f[0]];i.style.cssText='width:100%;padding:8px';inputs[f[0]]=i;});
-      function save(extra){var b=extra||{};F.forEach(function(f){b[f[0]]=inputs[f[0]].value;});
-        api('/api/jackpot/admin/bot',{method:'POST',body:JSON.stringify(b)}).then(function(r){if(r&&r.success===false)alert(r.message);show();});}
-      add('button','Save').onclick=function(){save();};
-      add('button',c.enabled?'Pause':'Save and turn ON').onclick=function(){save({enabled:!c.enabled});};
-      add('button','Close').onclick=function(){box.style.display='none';};
-      add('div','Prediction accuracy (last 10 rounds): '+d.accuracy);
-      (d.latest||[]).forEach(function(p,n){add('div',(n+1)+'. '+p.pick.toUpperCase()+' '+p.probability+'%');});
-      (c.logs||[]).slice(-10).reverse().forEach(function(l){add('div',new Date(l.at).toLocaleString()+' — '+l.message);});
-    }).catch(function(e){alert(e.message);});
+      if(!d||!d.config){fail((d&&d.message)||'no answer from the server');return;}
+      var c=d.config; enabled=c.enabled; loaded=true;
+      $('jbBadge').textContent=enabled?'ON':'PAUSED'; $('jbBadge').style.color=enabled?'#00c853':'#ffb300';
+      $('jbStats').textContent='';
+      [['Fixtures ready',d.available+' / '+c.matches],['Accuracy',d.accuracy],['Last published',c.lastCreatedAt?new Date(c.lastCreatedAt).toLocaleDateString():'Never'],['Last check',c.lastRunAt?new Date(c.lastRunAt).toLocaleTimeString():'Never']].forEach(function(s){
+        var b=document.createElement('div');b.style.cssText='border:1px solid var(--bd);border-radius:10px;padding:8px';var k=document.createElement('div');k.textContent=s[0];k.style.cssText='font-size:11px;color:var(--mt)';var v=document.createElement('div');v.textContent=s[1];v.style.fontWeight='700';b.appendChild(k);b.appendChild(v);$('jbStats').appendChild(b);});
+      $('jbStatus').textContent=c.status||'Not run yet. Set an entry fee, then turn the bot on.';
+      F.forEach(function(f){$('jb_'+f[0]).value=c[f[0]];});
+      $('jbToggle').textContent=enabled?'Pause bot':'Turn bot ON';
+      rows('jbPicks',(d.latest||[]).map(function(p,n){return (n+1)+'. '+p.pick.toUpperCase()+' '+p.probability+'%';}));
+      rows('jbLogs',(c.logs||[]).slice().reverse().map(function(l){return new Date(l.at).toLocaleString()+' — '+l.message;}));
+    }).catch(function(e){fail(e.message);});
   }
-  btn.onclick=show;
+  function save(extra){
+    if(!loaded){load();return;}
+    var body=extra||{};F.forEach(function(f){body[f[0]]=$('jb_'+f[0]).value;});
+    api('/api/jackpot/admin/bot',{method:'POST',body:JSON.stringify(body)}).then(function(r){
+      if(!r||r.success===false){fail((r&&r.message)||'save failed');return;}
+      load(); if(window.loadJpRounds)loadJpRounds();
+    }).catch(function(e){fail(e.message);});
+  }
+  $('jbRefresh').onclick=load; $('jbRun').onclick=function(){save();};
+  $('jbToggle').onclick=function(){
+    if(!enabled&&!confirm('Turn on automatic publishing? Entry fee KES '+$('jb_entryFee').value+', guaranteed prize KES '+$('jb_guaranteedPrize').value))return;
+    save({enabled:!enabled});
+  };
+  var shown=false;
+  function check(){var v=panel.offsetParent!==null;if(v&&!shown)load();shown=v;}
+  new MutationObserver(check).observe(panel,{attributes:true}); check();
 })();
 </script>
 </body>

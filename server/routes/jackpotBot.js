@@ -102,7 +102,8 @@ router.get('/', requireAdmin, async (req, res) => {
       const p = h.picks.find(x => x.matchId === f.matchId);
       if (p && f.result) { total++; if (p.pick === f.result) right++; }
     }
-    res.json({ success: true, config, accuracy: total ? `${right}/${total}` : 'no results yet', latest: history[0]?.picks || [] });
+    const available = (await findFixtures(config)).length;
+    res.json({ success: true, available: available, config, accuracy: total ? `${right}/${total}` : 'no results yet', latest: history[0]?.picks || [] });
   } catch (e) { return safeError(res, e, 'jackpot/bot'); }
 });
 router.post('/', requireAdmin, async (req, res) => {
