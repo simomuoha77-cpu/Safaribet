@@ -241,7 +241,7 @@ async function sofaDrain() {
   await sofaLogos(batch);
   if (sofaQueue.size && !sofaTimer) sofaTimer = setTimeout(sofaDrain, 3000);
 }
-module.exports.lookup = async function (names) { await sofaLogos(names); return lookup(names); };
+module.exports.lookup = async function (names) { await Promise.race([sofaLogos(names), new Promise(d => setTimeout(d, 1000))]); return lookup(names); };
 module.exports.warm = function (names) {
   warm(names);
   for (const n of names || []) if (n && sofaQueue.size < 4000) sofaQueue.add(n);
