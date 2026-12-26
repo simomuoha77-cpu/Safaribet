@@ -808,3 +808,5 @@
     _winAdd.call(window, 'load', loadPush);
   })();
 })();
+
+;/* sb-back-button */(function(){var c=window.Capacitor,A=c&&c.Plugins&&c.Plugins.App;if(!A||!c.isPluginAvailable("App"))return;A.addListener("backButton",function(e){if(e&&e.canGoBack)history.back();else A.exitApp();});})();
