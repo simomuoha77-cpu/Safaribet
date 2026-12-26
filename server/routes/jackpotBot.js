@@ -40,11 +40,16 @@ async function findFixtures(cfg) {
   const saved = await Match.find({ status: 'upcoming', sport: /^(football|soccer)/i, commenceTime: { $gte: new Date(from), $lte: new Date(to) } })
     .sort({ commenceTime: 1 }).limit(3000).lean();
   let feed = []; // jp-feed: the list the site itself shows
-  try { feed = require('../providers/sofaBetsProvider').getLastFixtures().data || []; } catch (e) {}
+  try { // jp-source: same list as /api/sports/football
+    const src = require('../engine/apifootball');
+    let last = src.getLastFixtures();
+    if (!last.data.length) { await Promise.race([src.getFixtures(7), new Promise(done => setTimeout(done, 15000))]); last = src.getLastFixtures(); }
+    feed = last.data || [];
+  } catch (e) { console.error('[jackpot-bot] game list:', e.message); }
   const byId = new Map(saved.map(m => [m.matchId, m]));
   for (const m of feed) {
     const t = new Date(m.commenceTime).getTime();
-    if (m.matchId && m.status === 'upcoming' && t >= from && t <= to) byId.set(m.matchId, m);
+    if (m.matchId && m.status !== 'live' && m.status !== 'finished' && t >= from && t <= to) byId.set(m.matchId, m);
   }
   const found = [...byId.values()].sort((a, b) => new Date(a.commenceTime) - new Date(b.commenceTime));
   const tt = found.filter(m => { const d = new Date(new Date(m.commenceTime).getTime() + 3 * 36e5).getUTCDay(); return d >= 2 && d <= 4; }); // jp-diag
