@@ -47,6 +47,8 @@ async function findFixtures(cfg) {
     if (m.matchId && m.status === 'upcoming' && t >= from && t <= to) byId.set(m.matchId, m);
   }
   const found = [...byId.values()].sort((a, b) => new Date(a.commenceTime) - new Date(b.commenceTime));
+  const tt = found.filter(m => { const d = new Date(new Date(m.commenceTime).getTime() + 3 * 36e5).getUTCDay(); return d >= 2 && d <= 4; }); // jp-diag
+  cfg.diag = `saved ${saved.length}, feed ${feed.length}, in window ${found.length}, Tue-Thu ${tt.length}, with odds ${tt.filter(m => Number(resolveOdds(m, '1x2', 'home')?.odds) > 1).length}`;
   const seen = new Set(), out = [];
   for (const m of found) {
     const key = (m.homeTeam + '|' + m.awayTeam).toLowerCase();
@@ -86,7 +88,7 @@ async function run(key) {
     const busy = await JackpotRound.findOne({ status: { $in: ['open', 'locked', 'awaiting_approval'] }, kind: ofKind(key) }).lean();
     if (busy) return await note(cfg, `Waiting: "${busy.name}" is ${busy.status}`);
     const fixtures = await findFixtures(cfg);
-    if (fixtures.length < cfg.matches) return await note(cfg, `Waiting for fixtures: ${fixtures.length} of ${cfg.matches} available`);
+    if (fixtures.length < cfg.matches) return await note(cfg, `Waiting for fixtures: ${fixtures.length} of ${cfg.matches} available (${cfg.diag})`);
     let poolAmount = 0, carriedOverFrom = null;
     const prev = await JackpotRound.findOne({ status: 'settled', kind: ofKind(key) }).sort({ settledAt: -1 }).lean();
     if (prev && prev.poolAmount > 0) {
